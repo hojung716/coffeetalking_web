@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="coffeetalking">
+  <!-- speech bubble rising from the cup like steam, with the first Hangul syllable -->
+  <path d="M22 4h22a8 8 0 0 1 8 8v8a8 8 0 0 1-8 8H34l-6 6v-6h-6a8 8 0 0 1-8-8v-8a8 8 0 0 1 8-8z" fill="#E9B872"/>
+  <text x="33" y="22.5" text-anchor="middle" font-family="Jua, 'Noto Sans KR', 'Malgun Gothic', sans-serif" font-size="15" font-weight="700" fill="#2B1D15">가</text>
+  <!-- cup, handle, saucer -->
+  <path d="M10 34h36v8a16 16 0 0 1-16 16h-4a16 16 0 0 1-16-16z" fill="#6B4226"/>
+  <path d="M46 37h3a7 7 0 0 1 0 14h-4" fill="none" stroke="#6B4226" stroke-width="4" stroke-linecap="round"/>
+  <rect x="6" y="59" width="44" height="3" rx="1.5" fill="#2B1D15"/>
+</svg>
