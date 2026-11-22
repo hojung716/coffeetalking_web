@@ -14,7 +14,7 @@ window.APP_CONFIG = {
   // When you go live, change environment to 'production' and use the live token and live price IDs.
   paddle: {
     environment: 'sandbox',
-    clientToken: 'YOUR_PADDLE_CLIENT_TOKEN',
+    clientToken: 'test_699f0452f10004cf3eee4653702',
     priceMonthly: 'pri_01m80nfm6x6029cyax9xdaqzpr',    // $9.80 every month
     priceQuarterly: 'pri_01m80nmfqhf0r5pshjprn0apc0',  // $27 every 3 months
     priceYearly: 'pri_01m80nn47zzc6fgbgx5ve4xvaz'      // $98 every year
