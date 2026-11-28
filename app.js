@@ -51,23 +51,31 @@ function fail(err, msg){
   toast(msg || `Something went wrong: ${m}`);
 }
 async function q(req){ const { data, error } = await req; if(error) throw error; return data; }
-function speak(text){
-  try{ const u = new SpeechSynthesisUtterance(text); u.lang = 'ko-KR'; u.rate = .85; speechSynthesis.cancel(); speechSynthesis.speak(u); }
-  catch(e){ toast('Audio is not available in this browser.'); }
-}
 function seeded(arr, seedStr){
   const a = arr.slice(); let h = 0; for(const c of seedStr) h = (h*31 + c.charCodeAt(0)) >>> 0;
   for(let i = a.length - 1; i > 0; i--){ h = (h*1103515245 + 12345) >>> 0; const j = h % (i+1); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-function diffWords(a, b){
+/* Word-by-word comparison of a diary and its correction: [{t:'eq'|'del'|'ins', w}] */
+function diffOps(a, b){
   const A = a.split(/\s+/).filter(Boolean), B = b.split(/\s+/).filter(Boolean), n = A.length, m = B.length;
   const dp = Array.from({length:n+1}, () => new Array(m+1).fill(0));
   for(let i=n-1;i>=0;i--) for(let j=m-1;j>=0;j--) dp[i][j] = A[i]===B[j] ? dp[i+1][j+1]+1 : Math.max(dp[i+1][j], dp[i][j+1]);
-  const out = []; let i = 0, j = 0;
-  while(i<n && j<m){ if(A[i]===B[j]){ out.push(esc(A[i])); i++; j++; } else if(dp[i+1][j] >= dp[i][j+1]) out.push(`<del>${esc(A[i++])}</del>`); else out.push(`<ins>${esc(B[j++])}</ins>`); }
-  while(i<n) out.push(`<del>${esc(A[i++])}</del>`); while(j<m) out.push(`<ins>${esc(B[j++])}</ins>`);
-  return out.join(' ');
+  const ops = []; let i = 0, j = 0;
+  while(i<n && j<m){ if(A[i]===B[j]){ ops.push({ t:'eq', w:A[i] }); i++; j++; } else if(dp[i+1][j] >= dp[i][j+1]) ops.push({ t:'del', w:A[i++] }); else ops.push({ t:'ins', w:B[j++] }); }
+  while(i<n) ops.push({ t:'del', w:A[i++] }); while(j<m) ops.push({ t:'ins', w:B[j++] });
+  return ops;
+}
+function diffWords(a, b){
+  return diffOps(a, b).map(o => o.t === 'eq' ? esc(o.w) : o.t === 'del' ? `<del>${esc(o.w)}</del>` : `<ins>${esc(o.w)}</ins>`).join(' ');
+}
+/* What changed, as "from → to" pairs: "편의점에 → 편의점에서". Used by the mistake notebook. */
+function mistakePairs(a, b){
+  const out = []; let del = [], ins = [];
+  const flush = () => { if(del.length || ins.length) out.push({ from:del.join(' '), to:ins.join(' ') }); del = []; ins = []; };
+  for(const o of diffOps(a, b)){ if(o.t === 'eq') flush(); else (o.t === 'del' ? del : ins).push(o.w); }
+  flush();
+  return out;
 }
 /* Example diary sentences: tap one to drop it in, then change a word to make it your own. */
 const EXAMPLES = [
@@ -79,12 +87,12 @@ const EXAMPLES = [
   ['내일은 일찍 일어날 거예요.', "I'm going to get up early tomorrow."]
 ];
 /* Type-along practice: pick an example, then type it yourself while the guide shows the next key. */
-function exampleBox(target){
+function exampleBox(target, max = EXAMPLES.length){
   const g = ui.typeGoal && ui.typeGoal.target === target ? ui.typeGoal : null;
   const done = ui.typeDone || new Set();
   return `<div class="ex-box">
     <div class="row between"><span class="small"><b>Example sentences</b> · 예시 문장</span><span class="small muted">Pick one and type it yourself</span></div>
-    <div class="ex-list">${EXAMPLES.map(([ko, en], i) => `<button type="button" class="ex-item ${done.has(target + ':' + i) ? 'used' : ''}" data-act="exPick" data-v="${i}" data-target="${target}" aria-pressed="${!!g && g.idx === i}">
+    <div class="ex-list">${EXAMPLES.map(([ko, en], i) => i >= max && !(g && g.idx === i) ? '' : `<button type="button" class="ex-item ${done.has(target + ':' + i) ? 'used' : ''}" data-act="exPick" data-v="${i}" data-target="${target}" aria-pressed="${!!g && g.idx === i}">
       <span class="ex-ko">${done.has(target + ':' + i) ? '✓ ' : ''}${esc(ko)}</span><span class="ex-en">${esc(en)}</span></button>`).join('')}</div>
     ${g ? `<div class="type-guide" id="tg-${target}">
         <div class="row between"><span class="eyebrow">Type this · 따라 써 보세요</span><button type="button" class="linkish small" data-act="exStop" data-v="${target}">Stop</button></div>
@@ -170,8 +178,6 @@ function alignEn(ko, en){
   });
 }
 
-const PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>';
-const PLAY_INLINE = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="currentColor"><path d="M4 2.5v11l9-5.5z"/></svg>';
 // coffee cup used on the streak "stamp card"
 const CUP = '<svg class="streak-icon" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 22h36v10a18 18 0 0 1-18 18a18 18 0 0 1-18-18z" fill="#6B4226"/>' +
   '<path d="M46 26h3a8 8 0 0 1 0 16h-4" fill="none" stroke="#6B4226" stroke-width="4" stroke-linecap="round"/>' +
@@ -209,6 +215,12 @@ function todayExpr(ds = todayStr()){
   if(e) return e;
   const all = allExprs(); return all.length ? all[dayNum(ds) % all.length] : null;
 }
+/* Today's writing expression: the list rotates one per day (by each learner's own date). */
+function todayWriting(ds){
+  const list = st.writing || []; if(!list.length) return null;
+  const d = ds || (st.me ? todayStr() : localDate(detectTz()));
+  return list[dayNum(d) % list.length];
+}
 function todayPrompt(ds = todayStr()){ return st.prompts.length ? st.prompts[dayNum(ds) % st.prompts.length] : {ko:'자유 주제', en:'Free topic'}; }
 function hasTeacher(d){ return d.corrections.some(c => c.role === 'teacher'); }
 function unread(){ return st.notifs.filter(n => !n.read).length; }
@@ -221,27 +233,31 @@ function deadlineText(){
 }
 
 /* ---------- loading data ---------- */
+const WRITING_SELECT = 'id, pattern, meaning, example_ko, example_en, tip, sort';
+async function loadWriting(){
+  try{ return await q(sb.from('writing_expressions').select(WRITING_SELECT).order('sort').order('id')); }
+  catch(e){ console.warn('writing_expressions unavailable. Run supabase/007_writing_expressions.sql', e); return []; }
+}
 async function loadContent(){
-  const seoul = localDate('Asia/Seoul');
-  const [videos, prompts, mission, cal] = await Promise.all([
-    q(sb.from('videos').select('id, category, title, youtube_url, youtube_id, published, published_at, created_at, expressions(id, ko, en, rom, sort)')),
+  const [prompts, mission, writing] = await Promise.all([
     q(sb.from('prompts').select('id, ko, en, sort').order('sort').order('id')),
     q(sb.from('mission').select('en, ko, alt').eq('id', 1).maybeSingle()),
-    q(sb.from('sentence_calendar').select('day, expression_id').gte('day', addDays(seoul, -3)).lte('day', addDays(seoul, 40)))
+    loadWriting()
   ]);
-  videos.forEach(v => v.expressions.sort((a, b) => a.sort - b.sort || a.id - b.id));
-  videos.sort((a, b) => Date.parse(b.published_at || b.created_at) - Date.parse(a.published_at || a.created_at) || b.id - a.id);
-  st.videos = videos; st.prompts = prompts; st.mission = mission || {en:'', ko:'', alt:''};
-  st.calendar = Object.fromEntries(cal.map(r => [r.day, r.expression_id]));
+  st.prompts = prompts; st.mission = mission || {en:'', ko:'', alt:''};
+  st.writing = writing;
+  st.videos = []; st.calendar = {};   // video practice was retired; the tables stay in the database
 }
 async function loadMine(){
   const uid = st.me.id;
-  const [acts, notifs, likes, reports] = await Promise.all([
-    q(sb.from('activities').select('local_date, sentence, diary').eq('user_id', uid).gte('local_date', addDays(todayStr(), -120))),
+  const [acts, notifs, likes, reports, mine] = await Promise.all([
+    q(sb.from('activities').select('local_date, sentence, diary').eq('user_id', uid).gte('local_date', addDays(todayStr(), -400))),
     q(sb.from('notifications').select('id, text, read, created_at').eq('user_id', uid).order('created_at', {ascending:false}).limit(30)),
     q(sb.from('diary_likes').select('diary_id').eq('user_id', uid)),
-    q(sb.from('reports').select('diary_id').eq('user_id', uid))
+    q(sb.from('reports').select('diary_id').eq('user_id', uid)),
+    q(sb.from('diaries').select(DIARY_SELECT).eq('author_id', uid).order('created_at', {ascending:false}).limit(1000))
   ]);
+  st.myDiaries = mine;   // the whole journal, newest first
   st.activity = Object.fromEntries(acts.map(a => [a.local_date, a]));
   st.notifs = notifs;
   st.myLikes = new Set(likes.map(x => x.diary_id));
@@ -252,14 +268,20 @@ async function loadMine(){
 async function loadPlan(){
   try{ st.plan = await q(sb.rpc('my_plan')); }catch(e){ console.warn('my_plan unavailable', e); st.plan = null; }
 }
-function isMember(){ return !st.plan || st.plan.member; }
-function freeLeft(){ return st.plan ? Math.max(0, st.plan.free_limit - st.plan.used) : Infinity; }
+/* Free launch period: everything is free until CFG.freeUntil (the database has the final say via my_plan().free_period). */
+function freeUntilDate(){ return (st.plan && st.plan.free_until) || CFG.freeUntil || '2027-02-07'; }
+function freeDaysLeft(){ return Math.ceil((Date.parse(freeUntilDate() + 'T00:00:00Z') - Date.now()) / 864e5); }
+function inFreePeriod(){ return st.plan && typeof st.plan.free_period === 'boolean' ? st.plan.free_period : freeDaysLeft() > 0; }
+function freeDateLabel(){ return new Date(freeUntilDate() + 'T00:00:00Z').toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric', timeZone:'UTC' }); }
+function launchPrice(){ return CFG.launchPrice || '$6.9'; }
+function isMember(){ return !st.plan || st.plan.member || inFreePeriod(); }
+function freeLeft(){ return st.plan && !inFreePeriod() ? Math.max(0, st.plan.free_limit - st.plan.used) : Infinity; }
 
 /* ---------- Paddle checkout ---------- */
 let paddleReady = false;
 function paddleConfigured(){
   const p = CFG.paddle || {};
-  const vals = [p.clientToken, p.priceMonthly, p.priceQuarterly, p.priceYearly];
+  const vals = [p.clientToken, p.priceMonthly];
   return !!(window.Paddle && vals.every(Boolean) && !/YOUR_/.test(vals.join('')));
 }
 function initPaddle(){
@@ -276,7 +298,7 @@ function openCheckout(plan){
   if(!initPaddle()){ toast('Subscriptions open very soon. Thanks for waiting!'); return; }
   const p = CFG.paddle;
   Paddle.Checkout.open({
-    items:[{ priceId: ({ monthly:p.priceMonthly, quarterly:p.priceQuarterly, yearly:p.priceYearly })[plan] || p.priceMonthly, quantity:1 }],
+    items:[{ priceId: p.priceMonthly, quantity:1 }],
     customer: st.session && st.session.user.email ? { email: st.session.user.email } : undefined,
     customData:{ user_id: st.me.id },
     settings:{ displayMode:'overlay', theme:'light', locale:'en' }
@@ -291,12 +313,9 @@ async function onCheckoutDone(){
   }
   toast('Payment received. It can take a minute to unlock. Refresh the page shortly.');
 }
-// The three plans. Prices must match the prices created in Paddle (config.js → paddle).
-// `was` is what the same period costs on the monthly plan ($9.80 × months), so the discount is real.
+// One plan after the free launch period. The price must match the price created in Paddle (config.js → paddle.priceMonthly).
 const PLANS = [
-  { id:'monthly',   name:'Monthly',  price:'$9.80', per:'/ month',    sub:'Billed every month' },
-  { id:'quarterly', name:'3 months', price:'$27.0', per:'/ 3 months', sub:'$9.00 a month', was:'$29.40', off:'8%',  save:'$2.40' },
-  { id:'yearly',    name:'Yearly',   price:'$98.0', per:'/ year',     sub:'$8.17 a month', was:'$117.60', off:'17%', save:'$19.60', badge:'2 months free', best:true }
+  { id:'monthly', name:'Monthly', price:CFG.launchPrice || '$6.9', per:'/ month', sub:'Cancel anytime', best:true }
 ];
 const PLAN_IDS = PLANS.map(p => p.id);
 function planCards(note = true){
@@ -313,8 +332,17 @@ function planCards(note = true){
     </div>`).join('')}</div>
   ${note ? '<p class="small muted">Cancel anytime · 14-day money-back guarantee · <a href="refund.html">Refund Policy</a></p>' : ''}`;
 }
+function freePeriodCard(){
+  const days = freeDaysLeft();
+  return `<section class="card member-card is-free">
+    <div class="row between"><span class="eyebrow">Membership</span><span class="chip good">Free launch period${days > 0 ? ` · ${days} days left` : ''}</span></div>
+    <p class="ko-mid">Everything is free until ${freeDateLabel()}</p>
+    <p class="small">After that, coffeetalking will be <b>${launchPrice()} a month</b>. Your journal and mistake notebook stay yours either way.</p>
+  </section>`;
+}
 function membershipCard(){
   const p = st.plan; if(!p) return '';
+  if(inFreePeriod() && !(p.member && p.sub)) return freePeriodCard();
   if(p.staff && !p.sub) return `<section class="card member-card"><span class="eyebrow">Membership</span><p><b>Staff account</b> · everything is unlocked.</p></section>`;
   const s = p.sub, fmt = iso => iso ? new Date(iso).toLocaleDateString('en-US', { year:'numeric', month:'short', day:'numeric' }) : '';
   if(p.member && s){
@@ -329,7 +357,7 @@ function membershipCard(){
   }
   return `<section class="card member-card">
     <div class="row between"><span class="eyebrow">Membership</span><span class="chip streak">Free plan</span></div>
-    <p>You've used <b>${Math.min(p.used, p.free_limit)} of ${p.free_limit}</b> free diaries. Become a member to write every day and get every diary corrected by the teacher.</p>
+    <p>You've used <b>${Math.min(p.used, p.free_limit)} of ${p.free_limit}</b> free diaries. Become a member to write every day and get every diary corrected by the teacher. Your journal stays free to read.</p>
     ${planCards()}
   </section>`;
 }
@@ -337,7 +365,7 @@ function paywallCard(){
   return `<section class="card paywall">
     <span class="eyebrow">Your free diaries are used up</span>
     <h2 class="lp-h2">Keep your streak going ☕</h2>
-    <p class="muted">You wrote ${st.plan.used} diaries. Nice work! Members write a diary every day and get every one corrected by the teacher.</p>
+    <p class="muted">You wrote ${st.plan.used} diaries. Nice work! Members write a diary every day and get every one corrected by the teacher. Everything you already wrote stays in your journal.</p>
     ${planCards()}
   </section>`;
 }
@@ -380,8 +408,11 @@ async function start(){
     loadPublic().then(() => { if(!st.session) renderLanding(); });
     return;
   }
-  try{ st.me = await q(sb.from('profiles').select('*').eq('id', st.session.user.id).single()); }
-  catch(e){ fail(e, 'Could not load your profile. Did you run supabase/schema.sql?'); return renderMessage('Your profile could not be loaded.'); }
+  try{
+    st.me = await q(sb.from('profiles').select('*').eq('id', st.session.user.id).maybeSingle());
+    if(!st.me) st.me = await q(sb.rpc('ensure_my_profile'));   // profile row was deleted: make a fresh one
+  }
+  catch(e){ fail(e, 'Could not load your profile. Run supabase/004_profile_repair.sql in Supabase.'); return renderMessage('Your profile could not be loaded.'); }
   if(!st.me.onboarded) return renderOnboarding();
   renderMessage('Loading…');
   try{ await refresh(); }catch(e){ fail(e); }
@@ -389,7 +420,7 @@ async function start(){
   applyTrialDraft();
   // A visitor who clicked a plan on the landing page goes straight to checkout after signing in.
   let wanted = null; try{ wanted = localStorage.getItem('coffeetalking-plan'); localStorage.removeItem('coffeetalking-plan'); }catch(e){}
-  if(wanted && st.plan && !st.plan.member) openCheckout(wanted);
+  if(wanted && st.plan && !st.plan.member && !inFreePeriod()) openCheckout(wanted);
 }
 
 /* ---------- screens outside the app ---------- */
@@ -404,219 +435,250 @@ function setChrome(signedIn){
       <button data-act="mode" data-v="admin" aria-pressed="${st.mode === 'admin'}">관리자 화면</button></div>` : ''}
     <button class="btn small" data-act="signout">Sign out</button>`;
 }
-function renderMessage(msg){ setChrome(!!st.me && st.me.onboarded); document.getElementById('app').innerHTML = `<p class="loading">${esc(msg)}</p>`; }
+// The landing page runs edge to edge; every other screen sits in the normal centered column.
+function appColumn(){ const a = document.getElementById('app'); a.classList.remove('landing-mode'); document.body.classList.remove('on-landing'); return a; }
+function renderMessage(msg){ setChrome(!!st.me && st.me.onboarded); appColumn().innerHTML = `<p class="loading">${esc(msg)}</p>`; }
 function renderSetup(){
   setChrome(false);
-  document.getElementById('app').innerHTML = `<section class="card setup">
+  appColumn().innerHTML = `<section class="card setup">
     <h1>Connect Supabase first</h1>
     <p>이 사이트는 Supabase에 연결해야 작동해요. <code>web/config.js</code> 파일에 Project URL과 공개용 키를 넣어 주세요.</p>
     <p class="small muted">자세한 순서는 <code>README.md</code>를 보세요.</p></section>`;
 }
-/* Public content for the landing page (visitors can read published videos and the sentence calendar). */
+/* Public content for the landing page: today's diary topic and today's writing expression. */
 async function loadPublic(){
   try{
     const t = localDate(detectTz());
-    const [videos, cal, prompts] = await Promise.all([
-      q(sb.from('videos').select('id, title, category, youtube_url, youtube_id, published, published_at, created_at, expressions(id, ko, en, rom)')),
-      q(sb.from('sentence_calendar').select('day, expression_id').eq('day', t)),
-      q(sb.from('prompts').select('ko, en').order('sort').order('id'))
+    const [prompts, writing] = await Promise.all([
+      q(sb.from('prompts').select('ko, en').order('sort').order('id')),
+      loadWriting()
     ]);
-    const vis = videos.filter(v => v.published)
-      .sort((a, b) => Date.parse(b.published_at || b.created_at) - Date.parse(a.published_at || a.created_at));
-    const all = vis.flatMap(v => v.expressions);
-    let today = cal[0] && all.find(x => x.id === cal[0].expression_id);
-    if(!today && all.length) today = all[dayNum(t) % all.length];
-    st.public = { videos:vis, today, prompt: prompts.length ? prompts[dayNum(t) % prompts.length] : null };
+    st.public = { videos:[], today: writing.length ? writing[dayNum(t) % writing.length] : null,
+                  prompt: prompts.length ? prompts[dayNum(t) % prompts.length] : null };
   }catch(e){ console.error(e); st.public = { videos:[], today:null, prompt:null }; }
 }
 
 /* Landing page: names the learner's real problems, shows how coffeetalking fixes each one, then asks them to start.
    Order: hero → "sound familiar?" checklist → bridge → six fixes → try today's sentence → 3 steps → teacher → episodes → FAQ → final call. */
-const PLAN_FEATURES = `<ul class="lp-feats">
-  <li>A daily diary, corrected by a Korean teacher</li>
-  <li>Today's key sentence with audio</li>
-  <li>Every video with its script and quiz</li>
-  <li>Read and correct other learners' diaries</li>
-  <li>Stamp-card streak and built-in Hangul keyboard</li>
-</ul>`;
+/* ---------- landing page ----------
+   Reading order: one big promise (dark hero) → try it → "sound familiar?" → what fixes it → episodes → price → FAQ → last call.
+   Every section gets one large title and at most one short line. The rest is shown, not written.
+   Sections alternate tones (dark / milk / crema) so each new idea starts with a visible change. */
+const LP_INCLUDES = ['Daily diary + teacher corrections', 'Your journal & mistake notebook', "Read & like others' diaries",
+  'Your own coffee tree', 'A writing expression every day', 'Built-in Hangul keyboard'];
+const HERO_WOOD = '#A9764F';   // lighter trunk so the tree reads on the dark hero
 const LP_PAINS = [
-  ["I freeze when I have to make my own sentence.", "You know the words. You finished the lessons. But when it's time to write or say something real, nothing comes out."],
-  ["Nobody tells me if my Korean is actually right.", "You write a sentence and maybe get a heart emoji. Was it natural? Was it even correct? You never find out."],
-  ["My apps teach me textbook Korean.", "\"사과\", \"고양이\", \"저는 학생입니다\". Then a cashier in Korea asks \"봉투 필요하세요?\" and you have no idea what just happened."],
-  ["I always quit after a week.", "You start strong, miss one day, then two, and the app quietly disappears from your home screen."],
-  ["Studying alone is lonely.", "No classmates, no one at your level to compare with, no one to learn from but yourself."],
-  ["I don't even have a Korean keyboard.", "Installing one, learning the layout, switching back and forth. It's just enough hassle to not bother."]
+  'I freeze when I have to make my own sentence.',
+  'Nobody tells me if my Korean is right.',
+  'My apps only teach textbook Korean.',
+  'I always quit after a week.',
+  'Studying alone is lonely.',
+  "I don't have a Korean keyboard."
 ];
 function renderLanding(){
   setChrome(false);
-  const p = st.public || {}, e = p.today, vids = (p.videos || []).slice(0, 4), picked = ui.lpPains || [];
-  const yt = CFG.youtubeChannelUrl;
-  const cta = label => `<button class="btn primary big" data-act="google">${label}</button>`;
-  const stamps = `<div class="week lp-stamps">${[16,17,18,19,20,21,22].map((d, i) => `<div class="day"><span class="dot ${i < 6 ? 'done' : 'today'}" style="--i:${i}">${d}</span>${WD[(i + 1) % 7]}</div>`).join('')}</div>`;
+  const app = document.getElementById('app');
+  app.classList.add('landing-mode');
+  document.body.classList.add('on-landing');
+  const p = st.public || {}, picked = ui.lpPains || [];
   const prompt = p.prompt || { ko:'오늘 마신 음료', en:'A drink you had today' };
-  // Hangul letters drifting behind the hero
+  const lit =idxs => idxs.some(i => picked.includes(i)) ? 'is-picked' : '';
+  const stamps = `<div class="week lp-stamps">${[16,17,18,19,20,21,22].map((d, i) =>
+    `<div class="day"><span class="dot ${i < 6 ? 'done' : 'today'}" style="--i:${i}">${d}</span>${WD[(i + 1) % 7]}</div>`).join('')}</div>`;
   const jamo = ['ㄱ','ㅏ','한','ㅎ','글','ㅓ','커','ㄴ','피','ㅣ','말','ㅗ'].map((c, i) =>
-    `<span style="left:${(i * 37 + 7) % 96}%;top:${(i * 53 + 11) % 88}%;animation-delay:${(i * 0.9) % 7}s;font-size:${22 + (i * 7) % 26}px">${c}</span>`).join('');
-  const scene = CFG.heroVideo
-    ? `<video class="lp-video" src="${esc(CFG.heroVideo)}" autoplay muted loop playsinline></video>`
-    : `<div class="lp-cupwrap">
-        <div class="lp-bubble"><span class="w" id="lpWord"><b>${LP_WORDS[0][0]}</b><small>${LP_WORDS[0][1]}</small></span></div>
-        <svg class="lp-steam" viewBox="0 0 120 70"><path class="s1" d="M40 66c-8-12 8-18 0-32s8-20 0-30"/><path class="s2" d="M60 66c-8-12 8-18 0-32s8-20 0-30"/><path class="s3" d="M80 66c-8-12 8-18 0-32s8-20 0-30"/></svg>
-        <svg class="lp-cup" viewBox="0 0 200 150">
-          <ellipse cx="100" cy="138" rx="86" ry="11" fill="#E8DDD0"/><ellipse cx="100" cy="135" rx="62" ry="6" fill="#D9C8B4"/>
-          <path d="M158 62h8a19 19 0 0 1 0 38h-14" fill="none" stroke="#6B4226" stroke-width="10" stroke-linecap="round"/>
-          <path d="M40 50h120v28a60 56 0 0 1-60 56a60 56 0 0 1-60-56z" fill="#6B4226"/>
-          <ellipse cx="100" cy="50" rx="60" ry="12" fill="#8A5A3B"/>
-          <ellipse cx="100" cy="51" rx="52" ry="9" fill="#3B2416"/>
-          <path d="M100 58c-10-6-14-9-12-12 2-3 7-2 12 2 5-4 10-5 12-2 2 3-2 6-12 12z" fill="#F3E2C7"/>
-          <path d="M58 70c0 26 14 44 30 50" fill="none" stroke="#8A5A3B" stroke-width="5" stroke-linecap="round" opacity=".55"/>
-        </svg>
+    `<span style="left:${(i * 37 + 7) % 96}%;top:${(i * 53 + 11) % 88}%;animation-delay:${(i * 0.9) % 7}s;font-size:${26 + (i * 9) % 34}px">${c}</span>`).join('');
+  // The hero picture: your own photo or video if config.js sets one, otherwise the animated cup.
+  const visual = CFG.heroVideo
+    ? `<video class="lp-photo" src="${esc(CFG.heroVideo)}" autoplay muted loop playsinline></video>`
+    : CFG.heroImage
+    ? `<img class="lp-photo" src="${esc(CFG.heroImage)}" alt="">`
+    : `<div class="lp-tree-stage">
+        <div class="lp-tree-box" id="lpTree">${window.CoffeeTree ? CoffeeTree.svg(34, { wood:HERO_WOOD }) : ''}</div>
+        <div class="lp-tree-label" id="lpTreeLabel"><b>Day 34</b> · Blooming tree</div>
+        <p class="lp-tree-cap">Every diary grows your coffee tree.</p>
       </div>`;
-  const expr = e || { ko:'봉투 필요하세요?', en:'Do you need a bag?', rom:'bongtu piryohaseyo?' };
-  const fixes = [
-    { tag:'일기', pain:0, title:'Write one short diary a day',
-      text:"Every day there's a simple topic, and you only need 2 to 5 sentences. Small enough to start today, real enough to build the habit of making your own Korean.",
-      demo:`<span class="eyebrow">Today's topic · 오늘의 주제</span><p class="ko-mid">오늘 편의점에서 산 것</p>
-        <div class="genkoji lp-genkoji">오늘 편의점에서 삼각김밥을 샀어요. 맛있었어요!</div>` },
-    { tag:'첨삭', pain:1, title:'Get corrected by a Korean teacher',
-      text:"Your diary comes back with real corrections and a short note on why. You see exactly what changed, word by word, and you get a notification when it's ready.",
-      demo:`<div class="row between"><b class="small">Your diary</b><span class="chip teacher">Teacher checked</span></div>
-        <p class="diff">어제 <del>카페에</del> <ins>카페에서</ins> 친구를 만났어요. 커피가 <del>맛있어요.</del> <ins>맛있었어요.</ins></p>
-        <p class="note">Use 에서 for the place where something happens, and past tense (맛있었어요) for yesterday.</p>` },
-    { tag:'구경', pain:4, title:"Peek into other learners' diaries",
-      text:"Read what learners from other countries wrote and how the teacher fixed it. Their mistakes teach you as much as your own, and you can suggest corrections too.",
-      demo:`<div class="lp-feed">
-        <div class="diary"><div class="row between"><span class="small"><b>Lucas</b> <span class="muted">· Brazil</span></span><span class="chip teacher">Teacher checked</span></div><p class="text">주말에 친구랑 PC방에 갔어요.</p></div>
-        <div class="diary"><div class="row between"><span class="small"><b>Aisha</b> <span class="muted">· Indonesia</span></span><span class="chip accent">2 corrections</span></div><p class="text">올리브영에서 선크림을 샀어요.</p></div>
-        <span class="small muted">Example diaries</span></div>` },
-    { tag:'표현', pain:2, title:'One key expression a day, from real life',
-      text:"Learn what people actually say at the convenience store, café, Olive Young and PC bang. Every sentence comes from a coffeetalking video, with audio and romanization.",
-      demo:`<span class="eyebrow">Today's sentence · 오늘의 문장</span><p class="ko-mid">${esc(expr.ko)}</p>
-        <p class="small muted">${esc(expr.en)}${expr.rom ? ` · <span class="rom">${esc(expr.rom)}</span>` : ''}</p>
-        <div><button class="btn small" data-act="speak" data-t="${esc(expr.ko)}">${PLAY_INLINE} Listen</button></div>` },
-    { tag:'도장', pain:3, title:'A stamp card that keeps you coming back',
-      text:"Practice the sentence or write your diary and you get today's stamp. Your day resets at midnight in your own time zone, so the streak works wherever you live.",
-      demo:`<div class="row">${CUP}<span class="streak-num">12</span><div><b>day streak</b><br><span class="small">연속 학습 도장</span></div></div>${stamps}` },
-    { tag:'자판', pain:5, title:'A Hangul keyboard, built in',
-      text:"Type with the on-screen keyboard, or turn your own keyboard into Hangul with one click (r → ㄱ, k → ㅏ). Nothing to install.",
-      demo:`<div class="kb lp-kb" aria-hidden="true">
-        <div class="kb-row">${['q','w','e','r','t','y','u','i','o','p'].map(k => `<button type="button" tabindex="-1" class="${'yuiop'.includes(k) ? 'vowel' : ''}">${({q:'ㅂ',w:'ㅈ',e:'ㄷ',r:'ㄱ',t:'ㅅ',y:'ㅛ',u:'ㅕ',i:'ㅑ',o:'ㅐ',p:'ㅔ'})[k]}<small>${k}</small></button>`).join('')}</div>
-        <div class="kb-row">${['a','s','d','f','g','h','j','k','l'].map(k => `<button type="button" tabindex="-1" class="${'hjkl'.includes(k) ? 'vowel' : ''}">${({a:'ㅁ',s:'ㄴ',d:'ㅇ',f:'ㄹ',g:'ㅎ',h:'ㅗ',j:'ㅓ',k:'ㅏ',l:'ㅣ'})[k]}<small>${k}</small></button>`).join('')}</div>
-      </div>` }
-  ];
 
-  document.getElementById('app').innerHTML = `<div class="landing">
-  <section class="lp-hero">
+  app.innerHTML = `<div class="landing">
+
+  <section class="lp-sec tone-dark lp-hero2">
     <div class="lp-jamo" aria-hidden="true">${jamo}</div>
-    <div class="lp-hero-text">
-      <span class="eyebrow">커피 한 잔과 함께하는 한국어</span>
-      <h1 class="lp-title">You understand Korean.<br>Now <mark>write</mark> it.</h1>
-      <p class="lp-lead">Write a short Korean diary every day, get it corrected by a Korean teacher, and learn from other learners' diaries. Five minutes over your morning coffee.</p>
-      <div class="lp-cta"><button class="btn primary big" data-act="lpTrialGo">Write my first Korean diary</button></div>
-      <p class="small muted">Try it right here · No sign-up needed · No Korean keyboard needed</p>
+    <div class="lp-inner lp-hero2-grid">
+      <div class="lp-hero2-text">
+        <span class="lp-kicker">커피 한 잔과 함께하는 한국어</span>
+        <h1 class="lp-mega">You understand Korean.<br><span class="hl">Now write it.</span></h1>
+        <p class="lp-sub">A short diary every day turns the Korean you know into Korean you can use. A Korean teacher corrects every one.</p>
+        <div class="lp-cta-row"><button class="btn cta" data-act="lpTrialGo">Write my first diary →</button></div>
+        <p class="lp-micro">${inFreePeriod() ? `<b class="hl">Free until ${freeDateLabel()}</b> · ` : ''}Try it right here · No Korean keyboard needed</p>
+      </div>
+      <div class="lp-hero2-visual" aria-hidden="true">
+        ${visual}
+      </div>
     </div>
-    <div class="lp-scene" aria-hidden="true">
-      ${scene}
-      <div class="card streak-card lp-mini lp-float-a"><div class="row">${CUP}<span class="streak-num">12</span><div><b>day streak</b><br><span class="small">연속 학습 도장</span></div></div>${stamps}</div>
-      <div class="card lp-mini lp-float-b">
-        <div class="row between"><span class="eyebrow">Your diary</span><span class="chip teacher">Teacher checked</span></div>
-        <p class="diff lp-type" id="lpType">오늘 <del>편의점에</del> <ins>편의점에서</ins> 커피를 샀어요.</p>
-        <p class="note lp-type-note show" id="lpTypeNote">Use 에서 for the place where you do something.</p>
+    <button class="lp-scroll" data-act="lpTrialGo" aria-label="Scroll to the diary trial">↓</button>
+  </section>
+
+  <section class="lp-sec tone-milk">
+    <div class="lp-inner lp-reveal">
+      <span class="lp-kicker dark lp-center-k">Why a diary?</span>
+      <h2 class="lp-h center">Writing is how Korean sticks.</h2>
+      <p class="lp-lede center">Apps make you tap the right answer. A diary makes you build your own sentences, and that's exactly the skill you need when you talk.</p>
+      <div class="lp-why">
+        <div class="lp-why-card"><span class="lp-why-ico">쓰기</span><h3>Use what you know</h3>
+          <p>Reading fills your head with words. Writing pulls them out and turns them into sentences you own.</p></div>
+        <div class="lp-why-card"><span class="lp-why-ico">나</span><h3>Your life is your vocabulary</h3>
+          <p>You write about your café, your friends, your day. That's the Korean you'll actually need.</p></div>
+        <div class="lp-why-card"><span class="lp-why-ico">첨삭</span><h3>Your mistakes become lessons</h3>
+          <p>A fix on a sentence <b>you</b> wrote sticks far longer than a rule in a textbook.</p></div>
+        <div class="lp-why-card"><span class="lp-why-ico">성장</span><h3>You can see yourself grow</h3>
+          <p>Every diary is saved in your journal. A few months in, read your first entry next to today's.</p></div>
+      </div>
+      <p class="lp-why-here center">coffeetalking gives you all four: a topic every day, a guided Hangul keyboard, a teacher's corrections, and a journal that keeps everything.</p>
+    </div>
+  </section>
+
+  <section class="lp-sec tone-white" id="lpTrial">
+    <div class="lp-inner lp-narrow lp-reveal">
+      <span class="lp-kicker dark">Try it now · 지금 써 보세요</span>
+      <h2 class="lp-h">Write one sentence.<br>We'll guide every key.</h2>
+      <p class="lp-lede">Today's topic: <b class="ko-inline">${esc(prompt.ko)}</b>${prompt.en ? ` · ${esc(prompt.en)}` : ''}</p>
+      <div class="card lp-trial2">
+        ${exampleBox('trialText', 3)}
+        <textarea id="trialText" class="genkoji ko-input lp-trial-box" maxlength="500" placeholder="오늘은..." aria-label="Your Korean diary"></textarea>
+        ${Hangul.panel('trialText')}
+        <div class="row between"><span class="small muted" id="trialCount">0 characters</span>
+          <button class="btn primary big" data-act="trialSend">Send it to the teacher →</button></div>
       </div>
     </div>
   </section>
 
-  <section class="card lp-trial" id="lpTrial">
-    <div class="row between"><span class="eyebrow">Try it now · 지금 써 보세요</span><span class="chip streak">No sign-up needed</span></div>
-    <h2 class="lp-h2">Write your first Korean diary</h2>
-    <p class="muted">Today's topic: <b class="ko-inline">${esc(prompt.ko)}</b>${prompt.en ? ` (${esc(prompt.en)})` : ''}. One or two sentences is perfect. Use the keyboard below, no Korean keyboard needed.</p>
-    ${exampleBox('trialText')}
-    <textarea id="trialText" class="genkoji ko-input lp-trial-box" maxlength="500" placeholder="오늘은..." aria-label="Your Korean diary"></textarea>
-    ${Hangul.panel('trialText')}
-    <div class="row between"><span class="small muted" id="trialCount">0 characters</span>
-      <button class="btn primary big" data-act="trialSend">Send it to the teacher →</button></div>
-    <p class="small muted">We'll keep what you wrote. Sign in with Google, and it's ready to post for your first correction.</p>
+  <section class="lp-sec tone-crema">
+    <div class="lp-inner lp-reveal">
+      <h2 class="lp-h center">Sound familiar?</h2>
+      <p class="lp-lede center">Tap the ones that sound like you.</p>
+      <div class="lp-chips">${LP_PAINS.map((t, i) => `<button class="lp-chipq" data-act="lpPain" data-v="${i}" aria-pressed="${picked.includes(i)}">
+        <span class="box" aria-hidden="true">${picked.includes(i) ? '✓' : ''}</span>“${esc(t)}”</button>`).join('')}</div>
+      ${picked.length ? `<p class="lp-count center">${picked.length} of ${LP_PAINS.length}. coffeetalking was made for exactly this ↓</p>` : ''}
+    </div>
   </section>
 
-  <section class="lp-section">
-    <h2 class="lp-h2">Sound familiar? <span class="ko-sub">혹시 이런 고민 있으세요?</span></h2>
-    <p class="muted">Tap the ones that sound like you.</p>
-    <div class="lp-pains">${LP_PAINS.map(([t, d], i) => `<button class="lp-pain" data-act="lpPain" data-v="${i}" aria-pressed="${picked.includes(i)}">
-      <span class="box" aria-hidden="true">${picked.includes(i) ? '✓' : ''}</span><span><b>"${esc(t)}"</b><span class="d">${esc(d)}</span></span></button>`).join('')}</div>
-    ${picked.length ? `<p class="lp-count">You checked <b>${picked.length}</b> of ${LP_PAINS.length}. coffeetalking was made for exactly this. Here's how ↓</p>` : ''}
+  <section class="lp-sec tone-dark lp-bridge2">
+    <div class="lp-inner lp-reveal">
+      <p class="lp-statement">You're not bad at Korean.<br>You just never had <span class="hl">a place to use it.</span></p>
+    </div>
   </section>
 
-  <p class="lp-bridge">It's not that you're bad at Korean.<br>You just never had <mark>a place to use it</mark>, and someone to tell you what to fix.</p>
-
-  <section class="lp-section">
-    <h2 class="lp-h2">How coffeetalking fixes it <span class="ko-sub">이렇게 해결해 드려요</span></h2>
-    <div class="lp-fixes">${fixes.map(f => `<article class="lp-fix ${picked.includes(f.pain) ? 'is-picked' : ''}">
-      <div class="lp-fix-text">
-        <span class="lp-tag">${f.tag}</span>
-        <span class="lp-fix-pain">For "${esc(LP_PAINS[f.pain][0])}"</span>
-        <h3>${f.title}</h3>
-        <p class="muted">${f.text}</p>
+  <section class="lp-sec tone-milk">
+    <div class="lp-inner">
+      <h2 class="lp-h center lp-reveal">How coffeetalking fixes it</h2>
+      <div class="lp-bento">
+        <article class="lp-tile wide lp-reveal ${lit([0, 1])}">
+          <span class="lp-tag">첨삭</span><h3>Real corrections from a Korean teacher</h3><p>See exactly what changed, and why.</p>
+          <div class="lp-demo"><p class="diff lp-diff-big">어제 <del>카페에</del> <ins>카페에서</ins> 친구를 만났어요.</p>
+            <p class="note">Use 에서 for the place where something happens.</p></div>
+        </article>
+        <article class="lp-tile lp-reveal ${lit([3])}">
+          <span class="lp-tag">나무</span><h3>Grow your own coffee tree</h3><p>Every diary waters it. A new leaf every day, blossoms at 30, coffee cherries at 60.</p>
+          <div class="lp-demo lp-demo-tree">${window.CoffeeTree ? CoffeeTree.svg(34, { sway:true }) : ''}
+            <span class="chip good">Day 34 · Blooming tree</span></div>
+        </article>
+        <article class="lp-tile lp-reveal ${lit([2, 4])}">
+          <span class="lp-tag">구경</span><h3>Learn from other learners</h3><p>Read their diaries and how they got fixed.</p>
+          <div class="lp-demo lp-feed">
+            <div class="diary"><span class="small"><b>Lucas</b> <span class="muted">· Brazil</span></span><p class="text">주말에 친구랑 PC방에 갔어요.</p></div>
+            <div class="diary"><span class="small"><b>Aisha</b> <span class="muted">· Indonesia</span></span><p class="text">올리브영에서 선크림을 샀어요.</p></div>
+          </div>
+        </article>
+        <article class="lp-tile wide lp-reveal ${lit([4])}">
+          <span class="lp-tag">응원</span><h3>Cheer each other on</h3><p>Like a diary you enjoyed. Every heart says "keep going."</p>
+          <div class="lp-demo lp-likes">
+            <div class="lp-like-row"><div><span class="small"><b>Mina</b> <span class="muted">· Vietnam</span></span><p class="text">오늘 처음으로 한국어로 주문했어요!</p></div>
+              <span class="lp-heart is-on" aria-label="24 likes">♥ 24</span></div>
+            <div class="lp-like-row"><div><span class="small"><b>Daniel</b> <span class="muted">· Mexico</span></span><p class="text">요즘 매일 일기를 쓰고 있어요.</p></div>
+              <span class="lp-heart" aria-label="9 likes">♡ 9</span></div>
+          </div>
+        </article>
+        <article class="lp-tile full lp-reveal ${lit([0, 3])}">
+          <span class="lp-tag">기록</span><h3>Your diaries become your own textbook</h3>
+          <p>Every correction goes into your mistake notebook, and the ones you repeat rise to the top. Your journal is yours to keep.</p>
+          <div class="lp-demo mk-list">
+            <div class="mk"><span class="mk-from">편의점에</span><span class="mk-arrow">→</span><span class="mk-to">편의점에서</span><span class="mk-meta"><span class="chip streak">×3</span><span class="chip teacher">Teacher</span></span></div>
+            <div class="mk"><span class="mk-from">맛있어요.</span><span class="mk-arrow">→</span><span class="mk-to">맛있었어요.</span><span class="mk-meta"><span class="chip streak">×2</span><span class="chip teacher">Teacher</span></span></div>
+            <div class="mk"><span class="mk-from">좋아요</span><span class="mk-arrow">→</span><span class="mk-to">좋았어요</span><span class="mk-meta"><span class="chip teacher">Teacher</span></span></div>
+          </div>
+        </article>
       </div>
-      <div class="lp-fix-demo">${f.demo}</div>
-    </article>`).join('')}</div>
-  </section>
-
-  <section class="lp-section">
-    <h2 class="lp-h2">Five minutes a day <span class="ko-sub">하루 5분이면 충분해요</span></h2>
-    <div class="lp-steps">
-      <div class="lp-step"><span class="lp-num">1</span><h3>Learn today's sentence</h3><p>Listen, say it out loud, pick the meaning.</p><span class="chip">1 minute</span></div>
-      <div class="lp-step"><span class="lp-num">2</span><h3>Write your diary</h3><p>Two to five sentences on today's topic.</p><span class="chip">3 minutes</span></div>
-      <div class="lp-step"><span class="lp-num">3</span><h3>Read and get corrected</h3><p>Peek at other diaries while yours gets checked.</p><span class="chip">1 minute</span></div>
     </div>
   </section>
 
-  <section class="card lp-creator">
-    ${LOGO}
-    <div class="stack">
-      <span class="eyebrow">From the coffeetalking YouTube channel</span>
-      <h2 class="lp-h2">Made by the teacher from the videos</h2>
-      <p class="muted">On YouTube you hear everyday Korean: the convenience store, the café, a quiet diary before bed. coffeetalking is where you finally use it. The same teacher reads the diaries and marks the corrections, so you learn the Korean real people speak.</p>
-      ${yt ? `<div><a class="btn" href="${esc(safeUrl(yt))}" target="_blank" rel="noopener">Watch on YouTube ↗</a></div>` : ''}
+  ${p.today ? `<section class="lp-sec tone-white">
+    <div class="lp-inner lp-reveal lp-wx">
+      <div>
+        <span class="lp-kicker dark">A new one every day</span>
+        <h2 class="lp-h">Today's writing expression</h2>
+        <p class="lp-lede">Each day you get one pattern you can put straight into your diary, with an example and a tip.</p>
+        <div class="lp-cta-row"><button class="btn primary big" data-act="lpTrialGo">Try it in your first diary →</button></div>
+      </div>
+      <div class="card lp-wx-card">
+        <span class="eyebrow">Today · 오늘의 표현</span>
+        <p class="wx-big">${esc(p.today.pattern)}</p>
+        <p class="wx-mean">${esc(p.today.meaning)}</p>
+        <div class="wx-example"><p class="ko-mid">${esc(p.today.example_ko)}</p><p class="muted">${esc(p.today.example_en)}</p></div>
+        ${p.today.tip ? `<p class="note"><b>Tip:</b> ${esc(p.today.tip)}</p>` : ''}
+      </div>
     </div>
-  </section>
-
-  ${vids.length ? `<section class="lp-section">
-    <h2 class="lp-h2">Practice with every episode <span class="ko-sub">최신 영상</span></h2>
-    <div class="grid4">${vids.map(v => { const yid = videoYtId(v); return `<button class="vcard" data-act="google" aria-label="Sign in to practice: ${esc(v.title)}">
-      ${yid ? `<img class="vimg" src="https://i.ytimg.com/vi/${esc(yid)}/mqdefault.jpg" alt="" loading="lazy">` : `<span class="vthumb">${esc(CATS[v.category])}</span>`}
-      <span class="vbody"><b>${esc(v.title)}</b><span class="small muted">${v.expressions.length ? `${v.expressions.length} key expressions · ` : ''}Script + quiz inside</span></span></button>`; }).join('')}</div>
   </section>` : ''}
 
-  <section class="lp-section" id="pricing">
-    <h2 class="lp-h2">Simple pricing <span class="ko-sub">요금제</span></h2>
-    <p class="muted">About two cups of coffee a month. Cancel anytime, with a 14-day money-back guarantee.</p>
-    <div class="card lp-included"><span class="eyebrow">Every plan includes</span>${PLAN_FEATURES}</div>
-    ${planCards(false)}
-    <p class="small muted">Prices in US dollars. Sales tax or VAT may be added at checkout depending on where you live. Payments are processed securely by Paddle. <a href="terms.html">Terms</a> · <a href="refund.html">Refund Policy</a></p>
-  </section>
-
-  <section class="lp-section">
-    <h2 class="lp-h2">Questions <span class="ko-sub">자주 묻는 질문</span></h2>
-    <div class="lp-faq">
-      <details><summary>How much time does it take?</summary><p>About five minutes a day: one sentence, one short diary, and a quick look at other learners' diaries.</p></details>
-      <details><summary>What level do I need?</summary><p>If you can read Hangul, you can start. Every sentence comes with English and romanization, and a diary can be just two sentences.</p></details>
-      <details><summary>Who corrects my diary?</summary><p>The coffeetalking teacher, plus Korean-speaking helpers and other learners. Teacher corrections are clearly marked, so you know which ones to trust most.</p></details>
-      <details><summary>Can other people read my diary?</summary><p>Yes, signed-in members can read diaries and suggest corrections. That's how everyone learns from each other. They see your display name and country, never your email.</p></details>
-      <details><summary>I don't have a Korean keyboard.</summary><p>You don't need one. Use the on-screen Hangul keyboard, or switch your own keyboard to type Hangul with one click.</p></details>
-      <details><summary>Can I cancel anytime?</summary><p>Yes. Cancel whenever you like and you won't be charged again. You keep access until the end of the period you paid for, and any payment from the last 14 days can be fully refunded. <a href="refund.html">Refund Policy</a></p></details>
-      <details><summary>What do you do with my information?</summary><p>Your Google name and email are used only to sign you in. <a href="privacy.html">Read the privacy policy</a>.</p></details>
+  <section class="lp-sec tone-crema" id="pricing">
+    <div class="lp-inner lp-reveal">
+    ${inFreePeriod() ? `
+      <span class="lp-kicker dark lp-center-k">Launch offer · ${freeDaysLeft()} days left</span>
+      <h2 class="lp-h center">Free until ${freeDateLabel()}</h2>
+      <p class="lp-lede center">Everything is free while we launch. Start now and build your journal before it becomes paid.</p>
+      <div class="lp-free">
+        <div class="lp-free-now"><span class="eyebrow">Now</span><b>Free</b><span>Every feature · no card needed</span></div>
+        <div class="lp-free-arrow" aria-hidden="true">→</div>
+        <div class="lp-free-later"><span class="eyebrow">From ${freeDateLabel()}</span><b>${esc(launchPrice())}<small> / month</small></b><span>Your journal stays yours</span></div>
+      </div>
+      <div class="lp-incl">${LP_INCLUDES.map(t => `<span>${esc(t)}</span>`).join('')}</div>
+      <div class="lp-cta-row center"><button class="btn cta" data-act="lpTrialGo">Start free →</button></div>
+      <p class="small muted center"><a href="terms.html">Terms</a> · <a href="refund.html">Refund Policy</a></p>`
+    : `
+      <h2 class="lp-h center">Simple pricing</h2>
+      <p class="lp-lede center">One plan. Cancel anytime. Your journal stays yours.</p>
+      <div class="lp-incl">${LP_INCLUDES.map(t => `<span>${esc(t)}</span>`).join('')}</div>
+      ${planCards(false)}
+      <p class="small muted center">14-day money-back guarantee · Prices in USD, tax may be added at checkout · Payments by Paddle ·
+        <a href="terms.html">Terms</a> · <a href="refund.html">Refund Policy</a></p>`}
     </div>
   </section>
 
-  <section class="lp-band">
-    <h2 class="lp-h2">Your first cup is ready.</h2>
-    <p>Today's topic is waiting. Write two sentences, and tomorrow you'll see what to fix.</p>
-    ${cta('Start my first diary')}
+  <section class="lp-sec tone-milk">
+    <div class="lp-inner lp-narrow lp-reveal">
+      <h2 class="lp-h center">Questions</h2>
+      <div class="lp-faq">
+        <details><summary>What level do I need?</summary><p>If you can read Hangul, you can start. Everything comes with English and romanization.</p></details>
+        <details><summary>How much time does it take?</summary><p>About five minutes a day.</p></details>
+        <details><summary>Who corrects my diary?</summary><p>The coffeetalking teacher, plus Korean helpers and other learners. Teacher corrections are marked.</p></details>
+        <details><summary>Can other people read my diary?</summary><p>Signed-in members can read diaries and suggest corrections. They see your display name and country, never your email.</p></details>
+        <details><summary>Is it free?</summary><p>${inFreePeriod()
+          ? `Yes, everything is free until ${freeDateLabel()}. After that it's ${esc(launchPrice())} a month.`
+          : `Membership is ${esc(launchPrice())} a month, and you can cancel anytime.`} The diaries you write are saved in your journal, and you can always read them.</p></details>
+        <details><summary>Why write a diary instead of using an app?</summary><p>Apps mostly ask you to recognize answers. Writing makes you produce Korean yourself, and getting your own sentences corrected shows exactly what to fix.</p></details>
+      </div>
+    </div>
   </section>
 
-  <footer class="lp-foot">
+  <section class="lp-sec tone-dark lp-final">
+    <div class="lp-inner center lp-reveal">
+      <h2 class="lp-h">Your first cup is ready.</h2>
+      <p class="lp-sub center">Write two sentences today. Tomorrow you'll know what to fix.</p>
+      <div class="lp-cta-row center"><button class="btn cta" data-act="lpTrialGo">Write my first diary →</button></div>
+    </div>
+  </section>
+
+  <footer class="lp-inner lp-foot">
     <span class="wordmark">coffee<b>talking</b></span>
-    <span class="row small"><a href="terms.html">Terms</a><a href="refund.html">Refund Policy</a><a href="privacy.html">Privacy Policy</a>${yt ? `<a href="${esc(safeUrl(yt))}" target="_blank" rel="noopener">YouTube channel ↗</a>` : ''}</span>
+    <span class="row small"><a href="terms.html">Terms</a><a href="refund.html">Refund Policy</a><a href="privacy.html">Privacy Policy</a></span>
   </footer>
   </div>`;
   setupLandingFx();
@@ -631,7 +693,7 @@ const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-mo
 function setupLandingFx(){
   const gen = ++fxGen;
   // sections slide up as they scroll into view; ones already shown stay shown when the page redraws
-  const els = document.querySelectorAll('.landing .lp-trial, .landing .lp-section, .landing .lp-bridge, .landing .lp-creator, .landing .lp-band, .landing .lp-fix');
+  const els = document.querySelectorAll('.landing .lp-reveal');
   ui.lpSeen = ui.lpSeen || new Set();
   els.forEach((el, i) => { el.dataset.fx = i; el.classList.add('reveal'); if(ui.lpSeen.has(i)) el.classList.add('in', 'no-anim'); });
   if(reducedMotion() || !('IntersectionObserver' in window)){ els.forEach(el => el.classList.add('in')); }
@@ -642,7 +704,25 @@ function setupLandingFx(){
     els.forEach(el => { if(!el.classList.contains('in')) io.observe(el); });
     setTimeout(() => els.forEach(el => el.classList.add('in')), 4000); // never leave anything hidden
   }
-  if(!reducedMotion()) runTypeFx(gen);
+  if(!reducedMotion()){ runTypeFx(gen); runTreeFx(gen); }
+}
+/* Hero: the coffee tree grows from a seed to coffee cherries, then starts again. */
+async function runTreeFx(gen){
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const seq = [0, 1, 2, 3, 5, 7, 10, 14, 20, 30, 40, 60];
+  await sleep(600);
+  while(gen === fxGen){
+    let prev = null;
+    for(const d of seq){
+      const box = document.getElementById('lpTree'), label = document.getElementById('lpTreeLabel');
+      if(gen !== fxGen || !box || !window.CoffeeTree) return;
+      box.innerHTML = CoffeeTree.svg(d, { prevDays: prev, wood:HERO_WOOD });
+      if(label) label.innerHTML = `<b>Day ${d}</b> · ${esc(CoffeeTree.info(d).stage.name)}`;
+      prev = d;
+      await sleep(d >= 30 ? 1500 : 1050);
+    }
+    await sleep(2600);
+  }
 }
 async function runTypeFx(gen){
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -688,7 +768,7 @@ function renderLogin(){ renderLanding(); }
 function renderOnboarding(){
   setChrome(false);
   const tz = detectTz(), opts = Array.from(new Set([tz, ...TZ_OPTIONS]));
-  document.getElementById('app').innerHTML = `<section class="card login">
+  appColumn().innerHTML = `<section class="card login">
     <span class="eyebrow">Welcome · 환영해요</span>
     <h1 class="hero">Tell us a little about you</h1>
     <form id="onboardForm" class="stack">
@@ -703,8 +783,8 @@ function renderOnboarding(){
 /* ---------- navigation ---------- */
 function renderNav(){
   const tabs = st.mode === 'student'
-    ? [['home','Home'],['today',"Today's sentence"],['diary','Diary'],['videos','Videos'],['me','Me', unread()]]
-    : [['dash','대시보드'],['content','콘텐츠', st.videos.filter(v => !v.published).length],['calendar','문장 캘린더'],['review','첨삭', st.admin.diaries.filter(d => !hasTeacher(d)).length],['members','회원']];
+    ? [['home','Home'],['today',"Today's expression"],['diary','Diary'],['journal','My journal'],['me','Me', unread()]]
+    : [['dash','대시보드'],['content','콘텐츠'],['review','첨삭', st.admin.diaries.filter(d => !hasTeacher(d)).length],['members','회원']];
   const cur = st.mode === 'student' ? ui.studentView : ui.adminView;
   document.getElementById('nav').innerHTML = tabs.map(([k, l, b]) =>
     `<button data-act="go" data-v="${k}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('');
@@ -715,8 +795,8 @@ function render(){
   document.documentElement.lang = st.mode === 'admin' ? 'ko' : 'en';
   renderNav();
   const v = st.mode === 'student' ? ui.studentView : ui.adminView;
-  const views = {home:sHome, today:sToday, diary:sDiary, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, members:aMembers};
-  document.getElementById('app').innerHTML = (views[v] || sHome)();
+  const views = {home:sHome, today:sToday, diary:sDiary, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, members:aMembers};
+  appColumn().innerHTML = (views[v] || sHome)();
   updateGuide();
 }
 // Keep what the admin typed when the page redraws (subtitle rows live in ui.subDraft instead).
@@ -738,34 +818,31 @@ function tzSelect(){
     <p class="small muted">Your time <b data-clock="local">${localTime(st.me.timezone)}</b> · Seoul <b data-clock="seoul">${localTime('Asia/Seoul')}</b></p>`;
 }
 function sHome(){
-  const t = todayStr(), expr = todayExpr(), p = todayPrompt(), a = st.activity[t] || {}, s = streak();
-  const latest = visibleVideos()[0];
+  const t = todayStr(), w = todayWriting(), p = todayPrompt(), a = st.activity[t] || {}, s = streak();
   return `
   <div class="row between"><h1>Hi ${esc(st.me.display_name)} 👋 <span class="ko-sub">안녕하세요</span></h1><span class="chip">${esc(shortDate(t))} · ${WD[weekday(t)]} (your date)</span></div>
+  ${treeCard()}
   <div class="grid2">
     <section class="card streak-card" aria-label="Streak">
       <div class="row">${CUP}<span class="streak-num">${s}</span><div><b>day streak</b><br><span class="small">연속 학습 도장</span></div></div>
       ${weekDots()}
       <p class="deadline" data-clock="deadline">${esc(deadlineText())}</p>
       ${tzSelect()}
-      <p class="rule"><b>How it counts:</b> practice today's sentence <b>or</b> write a diary. Either one keeps your streak. Your day resets at midnight in your own time zone.</p>
+      <p class="rule"><b>How it counts:</b> practice today's expression <b>or</b> write a diary. Either one keeps your streak. Your day resets at midnight in your own time zone.</p>
     </section>
     <div class="stack">
       <section class="card">
-        <div class="row between"><span class="eyebrow">Today's sentence · 오늘의 문장</span>${a.sentence ? '<span class="chip good">Done</span>' : '<span class="chip streak">Counts for streak</span>'}</div>
-        ${expr ? `<p class="ko-mid">${esc(expr.ko)}</p><p class="muted">${esc(expr.en)}</p>
-        <div class="row"><button class="btn primary" data-act="go" data-v="today">${a.sentence ? 'Practice again' : 'Practice now'}</button>
-          <button class="iconbtn" data-act="speak" data-t="${esc(expr.ko)}" aria-label="Listen">${PLAY}</button>
-          <span class="small muted">From: ${esc(CATS[expr.cat])} video</span></div>` : '<p class="muted">No sentences yet. The teacher will add some soon.</p>'}
+        <div class="row between"><span class="eyebrow">Today's writing expression · 오늘의 표현</span>${a.sentence ? '<span class="chip good">Done</span>' : '<span class="chip streak">Counts for streak</span>'}</div>
+        ${w ? `<p class="wx-pattern">${esc(w.pattern)} <span class="wx-meaning">${esc(w.meaning)}</span></p>
+        <p class="ko-mid">${esc(w.example_ko)}</p><p class="muted">${esc(w.example_en)}</p>
+        <div class="row"><button class="btn primary" data-act="go" data-v="today">${a.sentence ? 'Practice again' : 'Write a sentence with it'}</button></div>`
+        : '<p class="muted">No expressions yet. The teacher will add some soon.</p>'}
       </section>
       <section class="card">
         <div class="row between"><span class="eyebrow">Diary prompt · 오늘의 일기 주제</span>${a.diary ? '<span class="chip good">Written</span>' : '<span class="chip streak">Counts for streak</span>'}</div>
         <p class="ko-mid">${esc(p.ko)}</p><p class="muted">${esc(p.en)}</p>
         <div class="row">${a.diary ? `<button class="btn" data-act="go" data-v="diary">See today's diary</button><span class="small muted">One diary a day</span>` : '<button class="btn" data-act="writeDiary">Write in Korean</button>'}</div>
       </section>
-      ${latest ? `<section class="card"><span class="eyebrow">Newest video · 새 영상</span>
-        <div class="row"><b>${esc(latest.title)}</b></div>
-        <div class="row"><button class="btn" data-act="openVideo" data-v="${latest.id}">Watch and practice</button></div></section>` : ''}
       ${st.mission.en || st.mission.ko ? `<section class="card">
         <span class="eyebrow">This week's mission · 이번 주 미션</span>
         <p><b>${esc(st.mission.en)}</b></p><p class="muted small">${esc(st.mission.ko)}</p>
@@ -774,33 +851,27 @@ function sHome(){
     </div>
   </div>`;
 }
+/* Today's writing expression: learn the pattern → write one sentence of your own with it → take it into today's diary. */
 function sToday(){
-  const t = todayStr(), expr = todayExpr(), a = st.activity[t] || {};
-  if(!expr) return `<h1>Today's sentence</h1><p class="muted">No sentences yet.</p>`;
-  const others = seeded(allExprs().filter(e => e.id !== expr.id), t).slice(0, 2);
-  const opts = seeded([expr, ...others], t + 'o');
-  const answered = ui.pick !== null, right = ui.pick === expr.id;
+  const t = todayStr(), w = todayWriting(), a = st.activity[t] || {};
+  if(!w) return `<h1>Today's writing expression</h1><p class="muted">No expressions yet. The teacher will add some soon.</p>`;
+  const mine = ui.practiceText || '';
   return `
-  <div class="row between"><h1>Today's sentence <span class="ko-sub">오늘의 문장</span></h1><span class="chip">${esc(shortDate(t))} your date</span></div>
-  <section class="card">
-    <span class="eyebrow">${esc(CAT_EN[expr.cat])} · ${esc(CATS[expr.cat])}</span>
-    <p class="ko-big">${esc(expr.ko)}</p>
-    <p class="rom">${esc(expr.rom)}</p>
-    <div class="steps">
-      <div class="step ok"><span class="n">1</span><div class="row between"><span><b>Listen</b> · 듣기</span><button class="btn small" data-act="speak" data-t="${esc(expr.ko)}">Play audio</button></div></div>
-      <div class="step ${ui.said ? 'ok' : ''}"><span class="n">2</span><div class="stack"><span><b>Say it out loud 3 times</b> · 따라 말하기</span>
-        <div class="row"><button class="btn small" data-act="said" ${ui.said ? 'disabled' : ''}>${ui.said ? 'Done' : 'I said it'}</button></div></div></div>
-      <div class="step ${a.sentence ? 'ok' : ''}"><span class="n">3</span><div class="stack"><span><b>What does it mean?</b> · 뜻 고르기</span>
-        <div class="opts">${opts.map(o => {
-          let cls = ''; if(answered){ if(o.id === expr.id) cls = 'right'; else if(o.id === ui.pick) cls = 'wrong'; }
-          return `<button class="opt ${cls}" data-act="pick" data-v="${o.id}" ${answered && right ? 'disabled' : ''}>${esc(o.en)}</button>`; }).join('')}</div>
-        ${answered ? (right ? `<p class="chip good">Correct. Today counts for your streak (${streak()} days).</p>` : '<p class="chip bad">Not quite. Try another answer.</p>') : ''}
-      </div></div>
-    </div>
+  <div class="row between"><h1>Today's writing expression <span class="ko-sub">오늘의 표현</span></h1><span class="chip">${esc(shortDate(t))} · a new one every day</span></div>
+  <section class="card wx-card">
+    <p class="wx-big">${esc(w.pattern)}</p>
+    <p class="wx-mean">${esc(w.meaning)}</p>
+    <div class="wx-example"><span class="eyebrow">Example</span><p class="ko-mid">${esc(w.example_ko)}</p><p class="muted">${esc(w.example_en)}</p></div>
+    ${w.tip ? `<p class="note"><b>Tip:</b> ${esc(w.tip)}</p>` : ''}
   </section>
-  <section class="card"><span class="eyebrow">Want more?</span>
-    <div class="row"><button class="btn" data-act="openVideo" data-v="${expr.vid}">Watch the video this sentence is from</button>
-    <button class="btn" data-act="writeDiary">Write today's diary</button></div></section>`;
+  <section class="card">
+    <div class="row between"><h2>Your turn <span class="ko-sub">직접 써 보기</span></h2>${a.sentence ? '<span class="chip good">Done · counts for your streak</span>' : '<span class="chip streak">Counts for your streak</span>'}</div>
+    <p class="muted">Write one sentence about your own life using <b>${esc(w.pattern)}</b>.</p>
+    <textarea id="practiceText" class="genkoji ko-input wx-box" maxlength="300" placeholder="${esc(w.example_ko)}">${esc(mine)}</textarea>
+    ${Hangul.panel('practiceText')}
+    <div class="row"><button class="btn primary" data-act="practiceDone">I wrote my sentence</button>
+      ${a.sentence || mine ? '<button class="btn" data-act="useInDiary">Use it in today\'s diary →</button>' : ''}</div>
+  </section>`;
 }
 function diaryCard(d){
   const mine = d.author_id === st.me.id, open = ui.openDiary === d.id;
@@ -851,6 +922,7 @@ function sDiary(){
       ? `<span class="chip streak">Free diary ${st.plan.used + 1} of ${st.plan.free_limit}</span>`
       : '<span class="chip streak">One diary a day · counts for your streak</span>'}</div>
     <div class="field"><label for="dPrompt">Topic · 주제</label><select id="dPrompt">${promptOpts.map(x => `<option ${x === p ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    ${todayWriting() ? `<p class="wx-hint">Try today's expression: <b>${esc(todayWriting().pattern)}</b> <span class="muted">(${esc(todayWriting().meaning)})</span></p>` : ''}
     ${exampleBox('dText')}
     <div class="field"><label for="dText">Write 2-5 sentences in Korean. Mistakes are welcome.</label>
       <textarea id="dText" class="genkoji ko-input" maxlength="2000" placeholder="오늘은..."></textarea></div>
@@ -888,11 +960,9 @@ function sVideos(){
       <p class="small muted">Tap a time to jump there in the video.</p>
       <div class="transcript">${lines.map(l => `<div class="tline">
         ${l.start_sec != null && yid ? `<button class="ts" data-act="seek" data-v="${Math.floor(l.start_sec)}" aria-label="Play from ${fmtTime(l.start_sec)}">${fmtTime(l.start_sec)}</button>` : '<span></span>'}
-        <div><p class="ko-line">${esc(l.ko)}</p>${ui.showEn && l.en ? `<p class="small muted">${esc(l.en)}</p>` : ''}</div>
-        <button class="iconbtn" data-act="speak" data-t="${esc(l.ko)}" aria-label="Listen">${PLAY}</button></div>`).join('')}</div></section>` : ''}
+        <div><p class="ko-line">${esc(l.ko)}</p>${ui.showEn && l.en ? `<p class="small muted">${esc(l.en)}</p>` : ''}</div></div>`).join('')}</div></section>` : ''}
     ${v.expressions.length ? `<section class="card"><h2>Key expressions <span class="ko-sub">핵심 표현 ${v.expressions.length}개</span></h2>
-      <div>${v.expressions.map(e => `<div class="expr"><div><p class="ko-mid">${esc(e.ko)}</p><p class="small muted">${esc(e.en)}${e.rom ? ` · <span class="rom">${esc(e.rom)}</span>` : ''}</p></div>
-        <button class="iconbtn" data-act="speak" data-t="${esc(e.ko)}" aria-label="Listen">${PLAY}</button></div>`).join('')}</div></section>` : ''}
+      <div>${v.expressions.map(e => `<div class="expr expr-text"><div><p class="ko-mid">${esc(e.ko)}</p><p class="small muted">${esc(e.en)}${e.rom ? ` · <span class="rom">${esc(e.rom)}</span>` : ''}</p></div></div>`).join('')}</div></section>` : ''}
     ${v.expressions.length > 1 ? `<section class="card"><div class="row between"><h2>Quick quiz <span class="ko-sub">퀴즈</span></h2>
       <button class="btn small" data-act="vStart">${qz ? 'Restart' : 'Start quiz'}</button></div>${quiz}</section>` : ''}`;
   }
@@ -901,6 +971,143 @@ function sVideos(){
     ${yid ? `<img class="vimg" src="https://i.ytimg.com/vi/${esc(yid)}/mqdefault.jpg" alt="" loading="lazy">` : `<span class="vthumb">${esc(CATS[x.category])}</span>`}
     <span class="vbody"><b>${esc(x.title)}</b><span class="small muted">${esc(CAT_EN[x.category])} · ${x.expressions.length} expressions</span></span></button>`; }).join('') || '<p class="muted">No videos yet.</p>'}</div>`;
 }
+/* ---------- My coffee tree: one diary = one watering ---------- */
+function diaryDays(){ return new Set((st.myDiaries || []).map(d => d.local_date)).size; }
+function wroteOn(ds){ return (st.myDiaries || []).some(d => d.local_date === ds); }
+function treeThirsty(){ const t = todayStr(); return diaryDays() > 0 && !wroteOn(t) && !wroteOn(addDays(t, -1)); }
+function treeCard(){
+  if(!window.CoffeeTree) return '';
+  const days = diaryDays(), inf = CoffeeTree.info(days), t = todayStr(), today = wroteOn(t), thirsty = treeThirsty();
+  return `<section class="card tree-card">
+    <div class="tree-art">${CoffeeTree.svg(days, { thirsty, sway:true })}</div>
+    <div class="tree-info">
+      <span class="eyebrow">My coffee tree · 나의 커피나무</span>
+      <h2 class="tree-stage">${esc(inf.stage.name)} <span class="ko-sub">${esc(inf.stage.ko)}</span></h2>
+      <p class="tree-days"><b>${days}</b> diary day${days === 1 ? '' : 's'} · ${days} ${days === 1 ? 'leaf' : 'leaves'}</p>
+      ${inf.next ? `<div class="tree-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(inf.progress * 100)}"><span style="width:${Math.max(4, Math.round(inf.progress * 100))}%"></span></div>
+        <p class="small muted">${inf.toNext} more diar${inf.toNext === 1 ? 'y' : 'ies'} until it becomes a <b>${esc(inf.next.name)}</b>${inf.next.min === 30 ? ' 🌼' : inf.next.min === 60 ? ' 🍒' : ''}</p>`
+        : '<p class="small">Fully grown and glowing. Keep it green with a diary a day!</p>'}
+      ${today ? '<p class="tree-note good">Watered today ✓ See you tomorrow.</p>'
+        : thirsty ? '<p class="tree-note thirsty">Your tree is thirsty. Write today\'s diary to water it.</p>'
+        : `<p class="tree-note">${days ? "Water your tree: write today's diary." : 'Plant your seed: write your first diary.'}</p>`}
+      ${today ? '' : `<div><button class="btn primary" data-act="go" data-v="diary">${days ? 'Water it with a diary' : 'Plant my seed'}</button></div>`}
+    </div>
+  </section>`;
+}
+/* Full-screen "watering" moment after a new diary day: water drops fall, new leaves pop out, and a new stage is celebrated. */
+function showTreeGrowth(prev, now){
+  if(!window.CoffeeTree) return;
+  const before = CoffeeTree.info(prev), after = CoffeeTree.info(now), up = after.index > before.index;
+  const el = document.createElement('div');
+  el.className = 'grow-overlay';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Your coffee tree grew');
+  el.innerHTML = `<div class="grow-card${up ? ' stage-up' : ''}">
+    <div class="grow-art">${CoffeeTree.svg(prev)}
+      <div class="drops" aria-hidden="true">${Array.from({ length:9 }, (_, i) => `<i style="--x:${30 + (i * 37) % 40}%;--d:${(i * 0.11).toFixed(2)}s"></i>`).join('')}</div>
+      ${up ? `<div class="sparkles" aria-hidden="true">${Array.from({ length:12 }, (_, i) => `<i style="--a:${i * 30}deg;--d:${(1.2 + (i % 4) * 0.08).toFixed(2)}s"></i>`).join('')}</div>` : ''}
+    </div>
+    <span class="eyebrow">Day ${now} · 오늘도 물을 줬어요</span>
+    <h2>${up ? `Your tree became a<br><span class="hl">${esc(after.stage.name)}</span>!` : 'Your coffee tree grew!'}</h2>
+    <p class="muted">${up && now === 30 ? 'The first coffee blossoms are out. ' : up && now === 60 ? 'Your first coffee cherries! ' : ''}${after.next
+      ? `${after.toNext} more diar${after.toNext === 1 ? 'y' : 'ies'} until <b>${esc(after.next.name)}</b>.`
+      : 'Your tree is fully grown. Keep it green!'}</p>
+    <button class="btn cta" type="button" data-close>Keep going</button>
+  </div>`;
+  document.body.appendChild(el);
+  const close = () => { el.classList.add('closing'); setTimeout(() => el.remove(), 250); document.removeEventListener('keydown', onKey); rerenderKeep(); };
+  const onKey = e => { if(e.key === 'Escape') close(); };
+  el.addEventListener('click', e => { if(e.target === el || e.target.closest('[data-close]')) close(); });
+  document.addEventListener('keydown', onKey);
+  setTimeout(() => el.querySelector('[data-close]').focus(), 50);
+  setTimeout(() => {                                   // after the water falls, the tree grows
+    const art = el.querySelector('.grow-art svg'); if(!art) return;
+    art.outerHTML = CoffeeTree.svg(now, { prevDays:prev });
+    el.querySelector('.grow-art').classList.add('grown');
+  }, reducedMotion() ? 0 : 1100);
+}
+
+/* ---------- My Korean journal: the learner's own diaries turned into stats, a mistake notebook and a timeline ---------- */
+function bestStreak(){
+  const days = Object.keys(st.activity).filter(isDone).sort(); let best = 0, run = 0, prev = null;
+  for(const d of days){ run = prev && addDays(prev, 1) === d ? run + 1 : 1; best = Math.max(best, run); prev = d; }
+  return best;
+}
+function chosenCorrection(d){
+  const cs = d.corrections.filter(c => c.author_id !== st.me.id);
+  return cs.find(c => c.role === 'teacher') || cs.slice().sort((a, b) => a.id - b.id)[0] || null;
+}
+function myMistakes(){
+  const map = new Map();
+  for(const d of st.myDiaries || []){
+    const c = chosenCorrection(d); if(!c) continue;
+    for(const pr of mistakePairs(d.body, c.body)){
+      const key = pr.from + '→' + pr.to;
+      const e = map.get(key) || { ...pr, count:0, last:d.local_date, note:c.note, teacher:c.role === 'teacher' };
+      e.count++; if(d.local_date > e.last) e.last = d.local_date;
+      map.set(key, e);
+    }
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
+}
+function sJournal(){
+  const ds = st.myDiaries || [];
+  const promise = `<section class="card journal-promise">
+    <b>Your journal is yours.</b> Every diary and every correction you get is saved here and grows into your own Korean textbook.
+    ${inFreePeriod() ? `Even after coffeetalking becomes paid on ${freeDateLabel()}, you can always read your journal and mistake notebook.` : 'You can always read it, member or not.'}
+  </section>`;
+  if(!ds.length) return `<h1>My Korean journal <span class="ko-sub">나의 한국어 일기장</span></h1>${promise}
+    <section class="card j-empty"><p class="ko-mid">Your journal starts with one sentence.</p>
+    <p class="muted">Write today's diary. When it gets corrected, your mistakes turn into lessons here.</p>
+    <div><button class="btn primary big" data-act="go" data-v="diary">Write today's diary</button></div></section>`;
+  const len = d => d.body.replace(/\s/g, '').length;
+  const chars = ds.reduce((s, d) => s + len(d), 0);
+  const corrected = ds.filter(d => chosenCorrection(d)).length;
+  const received = ds.reduce((s, d) => s + d.corrections.filter(c => c.author_id !== st.me.id).length, 0);
+  const chron = ds.slice().reverse();
+  let growth = '';
+  if(chron.length >= 6){
+    const avg = a => a.reduce((s, d) => s + len(d), 0) / a.length;
+    const first = avg(chron.slice(0, 3)), last = avg(chron.slice(-3));
+    const pct = first ? Math.round((last - first) / first * 100) : 0;
+    const recent = chron.slice(-24), max = Math.max(...recent.map(len), 1);
+    growth = `<section class="card j-growth">
+      <div class="row between"><h2>Your growth <span class="ko-sub">성장 기록</span></h2>
+        ${pct > 0 ? `<span class="chip good">+${pct}% longer diaries</span>` : ''}</div>
+      <p class="muted">${pct > 0 ? `Your latest diaries are <b>${pct}% longer</b> than your first ones.` : 'Keep writing. Your growth shows up here as your diaries get longer.'}</p>
+      <div class="j-bars" aria-label="Diary length over time">${recent.map(d => `<span style="height:${Math.max(6, Math.round(len(d) / max * 100))}%" title="${esc(shortDate(d.local_date))} · ${len(d)} characters"></span>`).join('')}</div>
+      <div class="row between small muted"><span>${esc(shortDate(recent[0].local_date))}</span><span>Characters per diary</span><span>${esc(shortDate(recent[recent.length - 1].local_date))}</span></div>
+    </section>`;
+  }
+  const mk = myMistakes();
+  return `<h1>My Korean journal <span class="ko-sub">나의 한국어 일기장</span></h1>
+  ${promise}
+  <div class="grid4 j-stats">
+    <div class="card kpi"><span class="eyebrow">Diaries</span><span class="v">${ds.length}</span><span class="small muted">written so far</span></div>
+    <div class="card kpi"><span class="eyebrow">Korean letters</span><span class="v">${chars.toLocaleString('en-US')}</span><span class="small muted">you typed yourself</span></div>
+    <div class="card kpi"><span class="eyebrow">Corrections</span><span class="v">${received}</span><span class="small muted">on ${corrected} diaries</span></div>
+    <div class="card kpi"><span class="eyebrow">Best streak</span><span class="v">${bestStreak()}</span><span class="small muted">days in a row</span></div>
+  </div>
+  ${growth}
+  <section class="card">
+    <div class="row between"><h2>Mistake notebook <span class="ko-sub">실수 노트</span></h2>${mk.length ? `<span class="chip accent">${mk.length} lessons</span>` : ''}</div>
+    <p class="small muted">Made automatically from the corrections on your diaries. The mistakes you repeat are at the top.</p>
+    ${mk.length ? `<div class="mk-list">${mk.slice(0, 40).map(m => `<div class="mk">
+        <span class="mk-from">${m.from ? esc(m.from) : '<i>(nothing)</i>'}</span><span class="mk-arrow" aria-label="becomes">→</span><span class="mk-to">${m.to ? esc(m.to) : '<i>(remove)</i>'}</span>
+        <span class="mk-meta">${m.count > 1 ? `<span class="chip streak">×${m.count}</span>` : ''}${m.teacher ? '<span class="chip teacher">Teacher</span>' : ''}<span class="small muted">${esc(shortDate(m.last))}</span></span>
+      </div>`).join('')}</div>`
+      : '<p class="muted">No corrections yet. When your diaries get corrected, each fix becomes a lesson here.</p>'}
+  </section>
+  <section class="card">
+    <h2>All my diaries <span class="ko-sub">${ds.length}개</span></h2>
+    <div class="j-timeline">${ds.map(d => { const c = chosenCorrection(d); return `<article class="j-entry">
+      <div class="row between"><b>${esc(shortDate(d.local_date))} <span class="small muted">${WD[weekday(d.local_date)]}</span></b>
+        ${c ? (c.role === 'teacher' ? '<span class="chip teacher">Teacher checked</span>' : '<span class="chip accent">Corrected</span>') : '<span class="chip warn">Waiting for correction</span>'}</div>
+      ${d.prompt ? `<span class="small muted">주제: ${esc(d.prompt)}</span>` : ''}
+      ${c ? `<p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}` : `<p class="text">${esc(d.body)}</p>`}
+    </article>`; }).join('')}</div>
+  </section>`;
+}
+
 function sMe(){
   const t = todayStr(), start = addDays(t, -27), lead = weekday(start); let cells = '';
   for(let i = 0; i < lead; i++) cells += '<span></span>';
@@ -927,15 +1134,12 @@ function sMe(){
 /* ---------- admin views (Korean) ---------- */
 function gapDays(n = 7){ const s = localDate('Asia/Seoul'), g = []; for(let i = 0; i < n; i++){ const d = addDays(s, i); if(!st.calendar[d] || !exprById(st.calendar[d])) g.push(d); } return g; }
 function aDash(){
-  const s = st.admin.stats || {}, gaps = gapDays(7), feat = st.admin.diaries.filter(d => d.featured);
-  const drafts = st.videos.filter(v => !v.published).length;
+  const s = st.admin.stats || {}, feat = st.admin.diaries.filter(d => d.featured);
   const pend = st.admin.diaries.filter(d => !hasTeacher(d)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const k = localDate('Asia/Seoul'), rate = s.members ? Math.round(100 * s.streak7 / s.members) : 0;
   return `<div class="row between"><h1>대시보드</h1><div class="row"><span class="chip">서울 기준 ${esc(shortDate(k))} (${WD_KO[weekday(k)]})</span><button class="btn small" data-act="reload">새로고침</button></div></div>
   ${s.reported ? `<div class="alert bad"><span><b>신고된 일기 ${s.reported}개</b>가 확인을 기다리고 있어요.</span><button class="btn small" data-act="go" data-v="review">확인하기</button></div>` : ''}
-  ${drafts ? `<div class="alert warn"><span><b>새로 들어온 영상 ${drafts}개</b>가 공개를 기다리고 있어요. 자막과 표현을 넣고 공개하세요.</span><button class="btn small" data-act="go" data-v="content">영상 보기</button></div>` : ''}
-  ${gaps.length ? `<div class="alert warn"><span><b>다음 7일 중 ${gaps.length}일</b>에 오늘의 문장이 배정되지 않았어요 (${gaps.map(shortDate).join(', ')}). 비어 있으면 아무 표현이나 자동으로 나가요.</span><button class="btn small" data-act="go" data-v="calendar">캘린더 채우기</button></div>`
-    : '<div class="alert good"><span>다음 7일 문장이 모두 배정되어 있어요.</span></div>'}
+  ${(st.writing || []).length ? '' : '<div class="alert warn"><span>오늘의 표현이 아직 없어요. <b>supabase/007_writing_expressions.sql</b>을 실행하거나 콘텐츠에서 추가하세요.</span><button class="btn small" data-act="go" data-v="content">콘텐츠</button></div>'}
   <div class="grid4">
     <div class="card kpi"><span class="eyebrow">오늘 학습한 회원</span><span class="v">${s.active_today ?? '-'}</span><span class="small muted">전체 ${s.members ?? '-'}명 중</span></div>
     <div class="card kpi"><span class="eyebrow">최근 7일 활성</span><span class="v">${s.active_week ?? '-'}</span><span class="small muted">문장 연습 또는 일기</span></div>
@@ -990,52 +1194,36 @@ function syncDraft(){
     l.ko = ko.value.trim(); l.en = document.getElementById('sl-en-' + i).value.trim(); l.pick = document.getElementById('sl-pick-' + i).checked; });
 }
 function aContent(){
-  let rows = '';
-  for(let i = 0; i < ui.newRows; i++) rows += `<div class="exprrow">
-    <input type="text" id="nk${i}" maxlength="200" placeholder="한국어 (예: 봉투 필요하세요?)" aria-label="표현 ${i+1} 한국어">
-    <input type="text" id="ne${i}" maxlength="200" placeholder="English meaning" aria-label="표현 ${i+1} 영어 뜻">
-    <input type="text" id="nr${i}" maxlength="200" placeholder="Romanization (선택)" aria-label="표현 ${i+1} 로마자"></div>`;
-  const ev = ui.editVideo && st.videos.find(x => x.id === ui.editVideo);
-  const editCard = ev ? `<section class="card" id="editCard"><div class="row between"><h2>영상 수정</h2><button class="btn small" data-act="cancelEdit">닫기</button></div>
-    <div class="grid3">
-      <div class="field"><label for="evTitle">영상 제목</label><input type="text" id="evTitle" maxlength="120" value="${esc(ev.title)}"></div>
-      <div class="field"><label for="evCat">카테고리</label><select id="evCat">${Object.entries(CATS).map(([k2, c]) => `<option value="${k2}" ${k2 === ev.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
-      <div class="field"><label for="evUrl">유튜브 링크</label><input type="url" id="evUrl" value="${esc(ev.youtube_url)}"></div>
-    </div>
-    <label class="row"><input type="checkbox" id="evPub" ${ev.published ? 'checked' : ''}> <b>학생에게 공개</b> <span class="small muted">처음 공개할 때 모든 학생에게 새 영상 알림이 가요.</span></label>
-    <div class="stack"><label>핵심 표현 (한국어와 영어를 둘 다 지우면 그 표현이 삭제돼요)</label>
-      ${ev.expressions.map(e => `<div class="exprrow">
-        <input type="text" id="ek-${e.id}" maxlength="200" value="${esc(e.ko)}" aria-label="한국어">
-        <input type="text" id="ee-${e.id}" maxlength="200" value="${esc(e.en)}" aria-label="영어 뜻">
-        <input type="text" id="er-${e.id}" maxlength="200" value="${esc(e.rom)}" aria-label="로마자"></div>`).join('')}
-      ${[0, 1].map(i => `<div class="exprrow">
-        <input type="text" id="xk${i}" maxlength="200" placeholder="새 표현 (한국어)" aria-label="새 표현 한국어">
-        <input type="text" id="xe${i}" maxlength="200" placeholder="English meaning" aria-label="새 표현 영어 뜻">
-        <input type="text" id="xr${i}" maxlength="200" placeholder="Romanization (선택)" aria-label="새 표현 로마자"></div>`).join('')}
-    </div>
-    <div class="row"><button class="btn primary" data-act="saveEditVideo" data-v="${ev.id}">영상 정보 저장</button></div>
-    ${subEditor(ev)}
-  </section>` : '';
+  const ws = st.writing || [], tw = todayWriting(localDate('Asia/Seoul'));
   return `<h1>콘텐츠 관리</h1>
-  ${editCard}
-  ${ytSettingsCard()}
-  <section class="card"><h2>영상 <span class="ko-sub">${st.videos.length}개 · 비공개 ${st.videos.filter(v => !v.published).length}개</span></h2>
-    <div class="tablewrap"><table><thead><tr><th>상태</th><th>카테고리</th><th>제목 · 유튜브 링크</th><th>표현</th><th></th></tr></thead><tbody>
-    ${st.videos.map(v => `<tr><td>${v.published ? '<span class="chip good">공개</span>' : '<span class="chip warn">비공개</span>'}</td>
-      <td><span class="chip accent">${esc(CATS[v.category])}</span></td>
-      <td><div class="vrow">${videoYtId(v) ? `<img class="athumb" src="https://i.ytimg.com/vi/${esc(videoYtId(v))}/mqdefault.jpg" alt="" loading="lazy">` : ''}
-        <div>${esc(v.title)}<a class="urlcell" href="${esc(safeUrl(v.youtube_url))}" target="_blank" rel="noopener">${esc(v.youtube_url)}</a></div></div></td><td class="num">${v.expressions.length}</td>
-      <td><div class="row"><button class="btn small" data-act="editVideo" data-v="${v.id}">수정 · 자막</button><button class="btn small danger" data-act="delVideo" data-v="${v.id}">삭제</button></div></td></tr>`).join('')}</tbody></table></div>
+  <section class="card">
+    <div class="row between"><h2>오늘의 표현 <span class="ko-sub">${ws.length}개 · 하루에 하나씩 순서대로 돌아가요</span></h2>
+      ${tw ? `<span class="chip accent">오늘(서울): ${esc(tw.pattern)}</span>` : ''}</div>
+    <p class="small muted">학생은 각자 날짜 기준으로 목록을 하나씩 돌아가며 봐요. 일기에 바로 쓸 수 있는 문형(예: -고 싶어요)과 예문을 넣어 주세요.</p>
+    <div class="wx-admin">${ws.map(w => `<div class="wx-row">
+      <div class="grid3">
+        <div class="field"><label for="wx-pattern-${w.id}">표현</label><input type="text" id="wx-pattern-${w.id}" maxlength="60" value="${esc(w.pattern)}"></div>
+        <div class="field"><label for="wx-meaning-${w.id}">영어 뜻</label><input type="text" id="wx-meaning-${w.id}" maxlength="160" value="${esc(w.meaning)}"></div>
+        <div class="field"><label for="wx-tip-${w.id}">팁 (선택)</label><input type="text" id="wx-tip-${w.id}" maxlength="300" value="${esc(w.tip)}"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label for="wx-ko-${w.id}">예문 (한국어)</label><input type="text" id="wx-ko-${w.id}" maxlength="200" value="${esc(w.example_ko)}"></div>
+        <div class="field"><label for="wx-en-${w.id}">예문 (영어)</label><input type="text" id="wx-en-${w.id}" maxlength="200" value="${esc(w.example_en)}"></div>
+      </div>
+      <div class="row"><button class="btn small" data-act="saveWx" data-v="${w.id}">저장</button><button class="btn small danger" data-act="delWx" data-v="${w.id}">삭제</button></div>
+    </div>`).join('') || '<p class="muted">아직 표현이 없어요. 아래에서 추가하거나 007 SQL을 실행하세요.</p>'}</div>
   </section>
-  <section class="card"><h2>영상 직접 등록</h2>
-    <p class="small muted">자동 연동을 쓰면 여기서 등록하지 않아도 돼요. 채널 밖의 영상이나 급하게 올릴 때 쓰세요.</p>
+  <section class="card"><h2>표현 추가</h2>
     <div class="grid3">
-      <div class="field"><label for="nvTitle">영상 제목</label><input type="text" id="nvTitle" maxlength="120" placeholder="예: 다이소 쇼핑 한국어"></div>
-      <div class="field"><label for="nvCat">카테고리</label><select id="nvCat">${Object.entries(CATS).map(([k2, c]) => `<option value="${k2}">${c}</option>`).join('')}</select></div>
-      <div class="field"><label for="nvUrl">유튜브 링크</label><input type="url" id="nvUrl" placeholder="https://youtu.be/..."></div>
+      <div class="field"><label for="wxPattern">표현</label><input type="text" id="wxPattern" maxlength="60" placeholder="예: -고 싶어요"></div>
+      <div class="field"><label for="wxMeaning">영어 뜻</label><input type="text" id="wxMeaning" maxlength="160" placeholder="I want to ~"></div>
+      <div class="field"><label for="wxTip">팁 (선택)</label><input type="text" id="wxTip" maxlength="300" placeholder="가다 → 가고 싶어요"></div>
     </div>
-    <div class="stack"><label>핵심 표현</label>${rows}</div>
-    <div class="row"><button class="btn small" data-act="addRow">+ 표현 줄 추가</button><button class="btn primary" data-act="saveVideo">영상 저장 · 공개</button></div>
+    <div class="grid2">
+      <div class="field"><label for="wxKo">예문 (한국어)</label><input type="text" id="wxKo" maxlength="200" placeholder="한국 친구와 여행을 가고 싶어요."></div>
+      <div class="field"><label for="wxEn">예문 (영어)</label><input type="text" id="wxEn" maxlength="200" placeholder="I want to travel with a Korean friend."></div>
+    </div>
+    <div><button class="btn primary small" data-act="addWx">표현 추가</button></div>
   </section>
   <div class="grid2">
     <section class="card"><h2>일기 주제 <span class="ko-sub">매일 순서대로 돌아가요</span></h2>
@@ -1143,10 +1331,53 @@ const actions = {
     return 'keep';
   },
   exStop(){ ui.typeGoal = null; return 'keep'; },
+  // today's writing expression
+  async practiceDone(){
+    const text = (document.getElementById('practiceText')?.value || '').trim();
+    if(text.replace(/\s/g, '').length < 4) return toast('Write a short sentence first. Use the keyboard below if you need it.');
+    ui.practiceText = text;
+    const was = isDone(todayStr());
+    await q(sb.rpc('record_sentence_practice')); await refresh('mine');
+    toast(was ? 'Nice sentence! Use it in your diary too.' : `Nice! Streak +1. You're on ${streak()} days.`);
+    return 'keep';
+  },
+  useInDiary(){
+    const text = (document.getElementById('practiceText')?.value || ui.practiceText || '').trim();
+    ui.practiceText = text; ui.studentView = 'diary'; render(); window.scrollTo(0, 0);
+    const el = document.getElementById('dText');
+    if(el && text && !el.value.includes(text)){ el.value = (el.value.trim() ? el.value.trim() + ' ' : '') + text; el.dispatchEvent(new Event('input', { bubbles:true })); }
+    if(!el) toast("You've already written today's diary. Try it tomorrow!");
+    return 'noRender';
+  },
+  // admin: writing expressions
+  async addWx(){
+    const get = id => (document.getElementById(id)?.value || '').trim();
+    const row = { pattern:get('wxPattern'), meaning:get('wxMeaning'), example_ko:get('wxKo'), example_en:get('wxEn'), tip:get('wxTip'),
+      sort: Math.max(0, ...(st.writing || []).map(w => w.sort)) + 1 };
+    if(!row.pattern || !row.meaning || !row.example_ko) return toast('표현, 뜻, 예문(한국어)은 꼭 입력하세요.');
+    await q(sb.from('writing_expressions').insert(row)); await refresh('content'); toast('표현을 추가했어요.');
+  },
+  async saveWx(v){
+    const get = f => (document.getElementById(`wx-${f}-${v}`)?.value || '').trim();
+    const row = { pattern:get('pattern'), meaning:get('meaning'), example_ko:get('ko'), example_en:get('en'), tip:get('tip') };
+    if(!row.pattern || !row.meaning || !row.example_ko) return toast('표현, 뜻, 예문(한국어)은 비울 수 없어요.');
+    await q(sb.from('writing_expressions').update(row).eq('id', +v)); await refresh('content'); toast('저장했어요.'); return 'keep';
+  },
+  async delWx(v, b){
+    if(b.dataset.confirm !== '1'){ b.dataset.confirm = '1'; b.textContent = '한 번 더 누르면 삭제'; return 'noRender'; }
+    if((st.writing || []).length <= 1) return toast('표현이 최소 1개는 있어야 해요.');
+    await q(sb.from('writing_expressions').delete().eq('id', +v)); await refresh('content'); toast('삭제했어요.');
+  },
   // Pricing buttons. Until Paddle is connected: visitors sign in first (the chosen plan is remembered), members see a notice.
   async subscribe(v){
     const plan = PLAN_IDS.includes(v) ? v : 'monthly';
     try{ localStorage.setItem('coffeetalking-plan', plan); }catch(e){}
+    if(inFreePeriod()){
+      try{ localStorage.removeItem('coffeetalking-plan'); }catch(e){}
+      toast(`Everything is free until ${freeDateLabel()}. Enjoy!`);
+      if(!st.me) await actions.google();
+      return 'noRender';
+    }
     if(!st.me){ toast('Sign in with Google first, then you can subscribe.'); await actions.google(); return 'noRender'; }
     try{ localStorage.removeItem('coffeetalking-plan'); }catch(e){}
     if(st.plan && st.plan.member && st.plan.sub){ toast("You're already a member. Thank you!"); return 'noRender'; }
@@ -1179,6 +1410,7 @@ const actions = {
     const text = document.getElementById('dText').value.trim();
     if(!text) return toast('Write at least one sentence first.');
     const was = isDone(todayStr());
+    const treeBefore = diaryDays();
     const { error } = await sb.from('diaries').insert({ prompt: document.getElementById('dPrompt').value, body: text });
     if(error){
       if(error.code === '23505') return toast('You already posted today. Your next diary opens at midnight.');
@@ -1186,7 +1418,8 @@ const actions = {
       throw error;
     }
     clearTrial(); ui.feedTab = 'mine'; ui.diaryPrompt = null; await refresh('feed', 'mine');
-    toast(was ? 'Posted. Corrections will show up in your notifications.' : `Posted. Streak +1. You're on ${streak()} days.`);
+    if(diaryDays() > treeBefore) showTreeGrowth(treeBefore, diaryDays());   // watering moment: the tree grows on screen
+    else toast(was ? 'Posted. Corrections will show up in your notifications.' : `Posted. Streak +1. You're on ${streak()} days.`);
   },
   feed(v){ ui.feedTab = v; },
   toggleDiary(v){ ui.openDiary = ui.openDiary === +v ? null : +v; ui.suggestFor = null; },
@@ -1357,7 +1590,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const fn = actions[b.dataset.act]; if(!fn) return;
-  const sync = ['kb','kbToggle','addRow','delVideo','seek','exPick','exStop'].includes(b.dataset.act);
+  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop'].includes(b.dataset.act);
   if(ui.busy && !sync) return;
   syncDraft();
   if(!sync){ ui.busy = true; document.body.style.cursor = 'progress'; }

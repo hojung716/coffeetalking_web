@@ -12,7 +12,7 @@
   const QMAP = {q:'ㅂ',w:'ㅈ',e:'ㄷ',r:'ㄱ',t:'ㅅ',y:'ㅛ',u:'ㅕ',i:'ㅑ',o:'ㅐ',p:'ㅔ',a:'ㅁ',s:'ㄴ',d:'ㅇ',f:'ㄹ',g:'ㅎ',h:'ㅗ',j:'ㅓ',k:'ㅏ',l:'ㅣ',z:'ㅋ',x:'ㅌ',c:'ㅊ',v:'ㅍ',b:'ㅠ',n:'ㅜ',m:'ㅡ'};
   const QSHIFT = {q:'ㅃ',w:'ㅉ',e:'ㄸ',r:'ㄲ',t:'ㅆ',o:'ㅒ',p:'ㅖ'};
 
-  const state = { open: { dText: true, trialText: true }, shift: false, qwerty: false };
+  const state = { open: { dText: true, trialText: true, practiceText: false }, shift: false, qwerty: false };
   let comp = null; // the syllable still being built; new jamo join it only while the caret has not moved
 
   const jamoFor = (k, shift) => (shift && QSHIFT[k]) || QMAP[k];
