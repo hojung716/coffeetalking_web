@@ -234,6 +234,23 @@ function deadlineText(){
 
 /* ---------- loading data ---------- */
 const WRITING_SELECT = 'id, pattern, meaning, example_ko, example_en, tip, sort';
+// Starter set, loaded once from the admin page (content tab) into an empty writing_expressions table.
+const STARTER_WX = [
+  ['-고 싶어요', 'I want to ~', '한국 친구와 여행을 가고 싶어요.', 'I want to travel with a Korean friend.', 'Add -고 싶어요 to a verb stem: 가다 → 가고 싶어요.'],
+  ['-았/었어요', 'did ~ (past)', '오늘 카페에서 커피를 마셨어요.', 'I had coffee at a café today.', "A diary is about today, so you'll use the past tense a lot: 마시다 → 마셨어요."],
+  ['-(으)ㄹ 거예요', 'will ~ / going to ~', '내일은 일찍 일어날 거예요.', "I'm going to get up early tomorrow.", "End your diary with tomorrow's plan."],
+  ['-아/어서', 'so / because', '피곤해서 일찍 잤어요.', 'I was tired, so I went to bed early.', '피곤하다 → 피곤해서. Gives the reason for what comes next.'],
+  ['-지만', 'but', '비가 왔지만 기분이 좋았어요.', 'It rained, but I was in a good mood.', 'Joins two opposite feelings in one sentence.'],
+  ['-(으)면서', 'while ~ing', '음악을 들으면서 공부했어요.', 'I studied while listening to music.', 'Two things at the same time: 듣다 → 들으면서.'],
+  ['-기로 했어요', 'decided to ~', '다음 주부터 운동하기로 했어요.', 'I decided to work out from next week.', 'Great for writing down a promise to yourself.'],
+  ['-(으)ㄴ 것 같아요', 'it seems ~', '겨울이 온 것 같아요.', 'It seems winter has come.', 'Softens what you say. Very natural in Korean.'],
+  ['처음으로', 'for the first time', '오늘 처음으로 떡볶이를 만들었어요.', 'Today I made tteokbokki for the first time.', 'Put it before the verb to share a new experience.'],
+  ['-는 게 좋아요', 'I like ~ing', '아침에 산책하는 게 좋아요.', 'I like taking a walk in the morning.', 'Turns an action into a thing you like: 산책하다 → 산책하는 게.'],
+  ['-아/어 보고 싶어요', 'want to try ~', '한복을 입어 보고 싶어요.', 'I want to try wearing hanbok.', '-아/어 보다 = try. Add -고 싶어요 to wish for it.'],
+  ['-기 전에', 'before ~ing', '자기 전에 일기를 써요.', 'I write my diary before going to bed.', 'Verb stem + 기 전에: 자다 → 자기 전에.'],
+  ['-(으)ㄴ 후에', 'after ~ing', '수업이 끝난 후에 친구를 만났어요.', 'I met a friend after class ended.', '끝나다 → 끝난 후에. Shows the order of your day.'],
+  ['덕분에', 'thanks to', '친구 덕분에 즐거운 하루였어요.', 'Thanks to my friend, it was a fun day.', 'Noun + 덕분에. A warm way to end a diary.']
+];
 async function loadWriting(){
   try{ return await q(sb.from('writing_expressions').select(WRITING_SELECT).order('sort').order('id')); }
   catch(e){ console.warn('writing_expressions unavailable. Run supabase/007_writing_expressions.sql', e); return []; }
@@ -1211,7 +1228,8 @@ function aContent(){
         <div class="field"><label for="wx-en-${w.id}">예문 (영어)</label><input type="text" id="wx-en-${w.id}" maxlength="200" value="${esc(w.example_en)}"></div>
       </div>
       <div class="row"><button class="btn small" data-act="saveWx" data-v="${w.id}">저장</button><button class="btn small danger" data-act="delWx" data-v="${w.id}">삭제</button></div>
-    </div>`).join('') || '<p class="muted">아직 표현이 없어요. 아래에서 추가하거나 007 SQL을 실행하세요.</p>'}</div>
+    </div>`).join('') || `<div class="alert warn"><span>아직 표현이 없어요. 버튼 한 번으로 <b>기본 표현 ${STARTER_WX.length}개</b>(-고 싶어요, -았/었어요, 덕분에 …)를 넣을 수 있어요.</span>
+      <button class="btn primary small" data-act="seedWx">기본 표현 ${STARTER_WX.length}개 넣기</button></div>`}</div>
   </section>
   <section class="card"><h2>표현 추가</h2>
     <div class="grid3">
@@ -1350,6 +1368,11 @@ const actions = {
     return 'noRender';
   },
   // admin: writing expressions
+  async seedWx(){
+    if((st.writing || []).length) return toast('이미 표현이 있어요.');
+    const rows = STARTER_WX.map(([pattern, meaning, example_ko, example_en, tip], i) => ({ pattern, meaning, example_ko, example_en, tip, sort:i + 1 }));
+    await q(sb.from('writing_expressions').insert(rows)); await refresh('content'); toast(`기본 표현 ${rows.length}개를 넣었어요.`);
+  },
   async addWx(){
     const get = id => (document.getElementById(id)?.value || '').trim();
     const row = { pattern:get('wxPattern'), meaning:get('wxMeaning'), example_ko:get('wxKo'), example_en:get('wxEn'), tip:get('wxTip'),
