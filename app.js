@@ -396,6 +396,15 @@ async function loadAdmin(){
     q(sb.from('settings').select('*').eq('id', 1).maybeSingle())
   ]);
   st.admin = { stats, diaries, modLog, members, settings };
+  await loadShopAdmin();
+}
+/* Coffee shop (008_shop.sql). null = the tables are not there yet. */
+async function loadShopAdmin(){
+  const [orders, products] = await Promise.all([
+    q(sb.from('orders').select('*, order_items(name, qty), who:profiles!orders_user_id_fkey(display_name, country)').order('created_at', {ascending:false}).limit(300)).catch(e => { console.warn(e); return null; }),
+    q(sb.from('products').select('*').order('sort').order('id')).catch(e => { console.warn(e); return null; })
+  ]);
+  Object.assign(st.admin || (st.admin = {}), { orders, products });
 }
 async function loadLines(videoId){
   return q(sb.from('video_lines').select('start_sec, end_sec, ko, en').eq('video_id', videoId).order('sort'));
@@ -444,12 +453,13 @@ async function start(){
 function setChrome(signedIn){
   const right = document.getElementById('topRight');
   if(!signedIn){
-    right.innerHTML = sb && !st.session ? '<button class="btn small primary" data-act="google">Sign in</button>' : '';
+    right.innerHTML = sb && !st.session ? '<a class="btn small" href="shop.html">☕ Coffee shop</a><button class="btn small primary" data-act="google">Sign in</button>' : '';
     document.getElementById('nav').innerHTML = ''; return;
   }
   right.innerHTML = `${isAdmin() ? `<div class="seg" role="group" aria-label="View as">
       <button data-act="mode" data-v="student" aria-pressed="${st.mode === 'student'}">Student view</button>
       <button data-act="mode" data-v="admin" aria-pressed="${st.mode === 'admin'}">관리자 화면</button></div>` : ''}
+    <a class="btn small" href="shop.html">☕ Coffee shop</a>
     <button class="btn small" data-act="signout">Sign out</button>`;
 }
 // The landing page runs edge to edge; every other screen sits in the normal centered column.
@@ -510,9 +520,9 @@ function renderLanding(){
     : CFG.heroImage
     ? `<img class="lp-photo" src="${esc(CFG.heroImage)}" alt="">`
     : `<div class="lp-tree-stage">
-        <div class="lp-tree-box" id="lpTree">${window.CoffeeTree ? CoffeeTree.svg(34, { wood:HERO_WOOD }) : ''}</div>
-        <div class="lp-tree-label" id="lpTreeLabel"><b>Day 34</b> · Blooming tree</div>
-        <p class="lp-tree-cap">Every diary grows your coffee tree.</p>
+        <div class="lp-tree-box" id="lpTree">${window.CoffeeTree ? CoffeeTree.svg(100, { wood:HERO_WOOD }) : ''}</div>
+        <div class="lp-tree-label" id="lpTreeLabel"><b>Day 100</b> · Harvest</div>
+        <p class="lp-tree-cap" id="lpTreeCap">100 diaries = a harvest, and a box of real Korean coffee.</p>
       </div>`;
 
   app.innerHTML = `<div class="landing">
@@ -568,6 +578,22 @@ function renderLanding(){
     </div>
   </section>
 
+  <section class="lp-sec tone-dark lp-levels-sec">
+    <div class="lp-inner lp-reveal">
+      <span class="lp-kicker lp-center-k">Your coffee tree</span>
+      <h2 class="lp-h center">From one coffee bean to your first harvest</h2>
+      <p class="lp-sub center">Every diary adds a leaf. You'll see something new long before day 100.</p>
+      ${levelsTimeline(null, { dark:true, wood:HERO_WOOD })}
+      <div class="lp-tree-rules">
+        <span><b>+1 leaf</b> for every diary</span>
+        <span><b>1 rest day</b> free each week</span>
+        <span><b>−1 leaf</b> for each extra missed day</span>
+        <span><b>Harvest</b> at 100: we ship you real Korean coffee</span>
+      </div>
+      ${harvestRewardStrip()}
+    </div>
+  </section>
+
   <section class="lp-sec tone-crema">
     <div class="lp-inner lp-reveal">
       <h2 class="lp-h center">Sound familiar?</h2>
@@ -594,9 +620,9 @@ function renderLanding(){
             <p class="note">Use 에서 for the place where something happens.</p></div>
         </article>
         <article class="lp-tile lp-reveal ${lit([3])}">
-          <span class="lp-tag">나무</span><h3>Grow your own coffee tree</h3><p>Every diary waters it. A new leaf every day, blossoms at 30, coffee cherries at 60.</p>
-          <div class="lp-demo lp-demo-tree">${window.CoffeeTree ? CoffeeTree.svg(34, { sway:true }) : ''}
-            <span class="chip good">Day 34 · Blooming tree</span></div>
+          <span class="lp-tag">나무</span><h3>Grow your own coffee tree</h3><p>Every diary adds a leaf. Coffee blossoms at 30, coffee cherries (the fruit that holds the beans) at 50, harvest at 100. Skip too many days and it drops leaves.</p>
+          <div class="lp-demo lp-demo-tree">${window.CoffeeTree ? CoffeeTree.svg(80, { sway:true }) : ''}
+            <span class="chip good">80 leaves · Ripe coffee cherries</span></div>
         </article>
         <article class="lp-tile lp-reveal ${lit([2, 4])}">
           <span class="lp-tag">구경</span><h3>Learn from other learners</h3><p>Read their diaries and how they got fixed.</p>
@@ -726,19 +752,19 @@ function setupLandingFx(){
 /* Hero: the coffee tree grows from a seed to coffee cherries, then starts again. */
 async function runTreeFx(gen){
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const seq = [0, 1, 2, 3, 5, 7, 10, 14, 20, 30, 40, 60];
-  await sleep(600);
+  const seq = [0, 1, 2, 3, 5, 7, 10, 14, 20, 30, 40, 50, 65, 80, 100];
+  await sleep(3200);                      // first show the finished harvest tree (the goal) …
   while(gen === fxGen){
     let prev = null;
-    for(const d of seq){
-      const box = document.getElementById('lpTree'), label = document.getElementById('lpTreeLabel');
+    for(const d of seq){                  // … then grow it again from a single coffee bean
+      const box = document.getElementById('lpTree'), label = document.getElementById('lpTreeLabel'), cap = document.getElementById('lpTreeCap');
       if(gen !== fxGen || !box || !window.CoffeeTree) return;
-      box.innerHTML = CoffeeTree.svg(d, { prevDays: prev, wood:HERO_WOOD });
+      box.innerHTML = CoffeeTree.svg(d, { prevPoints: prev, wood:HERO_WOOD });
       if(label) label.innerHTML = `<b>Day ${d}</b> · ${esc(CoffeeTree.info(d).stage.name)}`;
+      if(cap) cap.textContent = d === 100 ? '100 diaries = a harvest, and a box of real Korean coffee.' : 'Every diary grows your coffee tree.';
       prev = d;
-      await sleep(d >= 30 ? 1500 : 1050);
+      await sleep(d === 100 ? 4200 : d >= 30 ? 1500 : 1050);
     }
-    await sleep(2600);
   }
 }
 async function runTypeFx(gen){
@@ -801,7 +827,8 @@ function renderOnboarding(){
 function renderNav(){
   const tabs = st.mode === 'student'
     ? [['home','Home'],['today',"Today's expression"],['diary','Diary'],['journal','My journal'],['me','Me', unread()]]
-    : [['dash','대시보드'],['content','콘텐츠'],['review','첨삭', st.admin.diaries.filter(d => !hasTeacher(d)).length],['members','회원']];
+    : [['dash','대시보드'],['content','콘텐츠'],['review','첨삭', st.admin.diaries.filter(d => !hasTeacher(d)).length],
+       ['orders','주문·상품', (st.admin.orders || []).filter(o => o.status === 'requested').length],['members','회원']];
   const cur = st.mode === 'student' ? ui.studentView : ui.adminView;
   document.getElementById('nav').innerHTML = tabs.map(([k, l, b]) =>
     `<button data-act="go" data-v="${k}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('');
@@ -812,7 +839,7 @@ function render(){
   document.documentElement.lang = st.mode === 'admin' ? 'ko' : 'en';
   renderNav();
   const v = st.mode === 'student' ? ui.studentView : ui.adminView;
-  const views = {home:sHome, today:sToday, diary:sDiary, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, members:aMembers};
+  const views = {home:sHome, today:sToday, diary:sDiary, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, orders:aOrders, members:aMembers};
   appColumn().innerHTML = (views[v] || sHome)();
   updateGuide();
 }
@@ -988,59 +1015,118 @@ function sVideos(){
     ${yid ? `<img class="vimg" src="https://i.ytimg.com/vi/${esc(yid)}/mqdefault.jpg" alt="" loading="lazy">` : `<span class="vthumb">${esc(CATS[x.category])}</span>`}
     <span class="vbody"><b>${esc(x.title)}</b><span class="small muted">${esc(CAT_EN[x.category])} · ${x.expressions.length} expressions</span></span></button>`; }).join('') || '<p class="muted">No videos yet.</p>'}</div>`;
 }
-/* ---------- My coffee tree: one diary = one watering ---------- */
+/* ---------- My coffee tree ----------
+   +1 leaf for each diary day. One missed day a week is a free rest day; every other missed day drops a leaf.
+   At 100 leaves the coffee is harvested: the beans go onto the coffee shelf and a new season starts. */
 function diaryDays(){ return new Set((st.myDiaries || []).map(d => d.local_date)).size; }
 function wroteOn(ds){ return (st.myDiaries || []).some(d => d.local_date === ds); }
-function treeThirsty(){ const t = todayStr(); return diaryDays() > 0 && !wroteOn(t) && !wroteOn(addDays(t, -1)); }
+function treeSim(){ return window.CoffeeTree ? CoffeeTree.simulate((st.myDiaries || []).map(d => d.local_date), todayStr()) : null; }
+function treeThirsty(sim = treeSim()){ return !!sim && diaryDays() > 0 && !sim.wroteToday && !sim.wroteYesterday; }
+function fmtDay(ds){ return new Date(ds + 'T00:00:00Z').toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric', timeZone:'UTC' }); }
 function treeCard(){
-  if(!window.CoffeeTree) return '';
-  const days = diaryDays(), inf = CoffeeTree.info(days), t = todayStr(), today = wroteOn(t), thirsty = treeThirsty();
+  const sim = treeSim(); if(!sim) return '';
+  const p = sim.points, inf = CoffeeTree.info(p), thirsty = treeThirsty(sim), today = sim.wroteToday;
+  const toHarvest = CoffeeTree.MAX - p;
+  let status;
+  if(today) status = '<p class="tree-note good">Watered today ✓ See you tomorrow.</p>';
+  else if(sim.lostSinceLast) status = `<p class="tree-note bad">Your tree dropped <b>${sim.lostSinceLast} ${sim.lostSinceLast === 1 ? 'leaf' : 'leaves'}</b> while you were away. Write today to start growing again.</p>`;
+  else if(thirsty) status = `<p class="tree-note thirsty">Your tree is thirsty. ${sim.restAvailable
+      ? "Today can be your rest day, but tomorrow it'll start dropping leaves."
+      : "You already used this week's rest day, so missing today costs a leaf."}</p>`;
+  else status = `<p class="tree-note">${diaryDays() ? "Water your tree: write today's diary." : 'Plant your coffee bean: write your first diary.'}</p>`;
   return `<section class="card tree-card">
-    <div class="tree-art">${CoffeeTree.svg(days, { thirsty, sway:true })}</div>
+    <div class="tree-art">${CoffeeTree.svg(p, { thirsty, fallen:sim.lostSinceLast, sway:true })}</div>
     <div class="tree-info">
-      <span class="eyebrow">My coffee tree · 나의 커피나무</span>
+      <div class="row between"><span class="eyebrow">My coffee tree · 나의 커피나무</span>
+        <span class="row">${sim.harvests.length ? `<span class="chip streak">☕ ${sim.harvests.length} harvest${sim.harvests.length > 1 ? 's' : ''}</span>` : ''}<span class="chip">Season ${sim.season}</span></span></div>
       <h2 class="tree-stage">${esc(inf.stage.name)} <span class="ko-sub">${esc(inf.stage.ko)}</span></h2>
-      <p class="tree-days"><b>${days}</b> diary day${days === 1 ? '' : 's'} · ${days} ${days === 1 ? 'leaf' : 'leaves'}</p>
-      ${inf.next ? `<div class="tree-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(inf.progress * 100)}"><span style="width:${Math.max(4, Math.round(inf.progress * 100))}%"></span></div>
-        <p class="small muted">${inf.toNext} more diar${inf.toNext === 1 ? 'y' : 'ies'} until it becomes a <b>${esc(inf.next.name)}</b>${inf.next.min === 30 ? ' 🌼' : inf.next.min === 60 ? ' 🍒' : ''}</p>`
-        : '<p class="small">Fully grown and glowing. Keep it green with a diary a day!</p>'}
-      ${today ? '<p class="tree-note good">Watered today ✓ See you tomorrow.</p>'
-        : thirsty ? '<p class="tree-note thirsty">Your tree is thirsty. Write today\'s diary to water it.</p>'
-        : `<p class="tree-note">${days ? "Water your tree: write today's diary." : 'Plant your seed: write your first diary.'}</p>`}
-      ${today ? '' : `<div><button class="btn primary" data-act="go" data-v="diary">${days ? 'Water it with a diary' : 'Plant my seed'}</button></div>`}
+      <p class="tree-days"><b>${p}</b> / ${CoffeeTree.MAX} leaves · ${toHarvest} more to harvest</p>
+      <div class="tree-bar" role="progressbar" aria-label="Progress to harvest" aria-valuemin="0" aria-valuemax="${CoffeeTree.MAX}" aria-valuenow="${p}"><span style="width:${Math.max(3, p)}%"></span></div>
+      ${inf.next && inf.next.min < CoffeeTree.MAX ? `<p class="small muted">${inf.toNext} more until <b>${esc(inf.next.name)}</b></p>` : ''}
+      ${status}
+      <p class="small muted tree-rule">+1 leaf per diary · 1 free rest day a week · after that, −1 leaf per missed day · <a href="shop.html">100 leaves = a box of Korean coffee ☕</a></p>
+      ${today ? '' : `<div><button class="btn primary" data-act="go" data-v="diary">${diaryDays() ? 'Water it with a diary' : 'Plant my coffee bean'}</button></div>`}
     </div>
+    <details class="lv-details"${ui.levelsOpen ? ' open' : ''}>
+      <summary data-act="toggleLevels">See all growth levels · 성장 단계 보기</summary>
+      ${levelsTimeline(p, { unit:'leaves' })}
+    </details>
   </section>`;
 }
-/* Full-screen "watering" moment after a new diary day: water drops fall, new leaves pop out, and a new stage is celebrated. */
-function showTreeGrowth(prev, now){
-  if(!window.CoffeeTree) return;
-  const before = CoffeeTree.info(prev), after = CoffeeTree.info(now), up = after.index > before.index;
+/* Full-screen moment after a new diary: water drops fall, new leaves pop out; a new stage or a harvest is celebrated. */
+function showTreeGrowth(before, after){
+  if(!window.CoffeeTree || !before || !after) return;
+  const harvested = after.harvests.length > before.harvests.length;
+  const fromP = before.points, toP = harvested ? CoffeeTree.MAX : after.points;
+  const b = CoffeeTree.info(fromP), a = CoffeeTree.info(toP), up = harvested || a.index > b.index;
   const el = document.createElement('div');
   el.className = 'grow-overlay';
-  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Your coffee tree grew');
-  el.innerHTML = `<div class="grow-card${up ? ' stage-up' : ''}">
-    <div class="grow-art">${CoffeeTree.svg(prev)}
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', harvested ? 'Coffee harvest' : 'Your coffee tree grew');
+  const title = harvested ? `Harvest time! <span class="hl">☕ Season ${before.season}</span>`
+    : up ? `Your tree reached<br><span class="hl">${esc(a.stage.name)}</span>!`
+    : before.lostSinceLast ? 'Welcome back! Your tree is growing again.' : 'Your coffee tree grew!';
+  const sub = harvested
+    ? `You grew a coffee tree all the way to harvest! Pick a free box of Korean coffee and we'll send it from Seoul. A new coffee bean is planted for Season ${after.season}.`
+    : `${toP === 30 ? 'The first coffee blossoms are out. ' : toP === 50 ? 'Your first green coffee cherries! Each one holds two coffee beans. ' : toP === 75 ? 'Your coffee cherries are turning red. ' : ''}${CoffeeTree.MAX - toP} more leaves to harvest.`;
+  el.innerHTML = `<div class="grow-card${up ? ' stage-up' : ''}${harvested ? ' harvest' : ''}">
+    <div class="grow-art">${CoffeeTree.svg(fromP, { fallen:before.lostSinceLast })}
       <div class="drops" aria-hidden="true">${Array.from({ length:9 }, (_, i) => `<i style="--x:${30 + (i * 37) % 40}%;--d:${(i * 0.11).toFixed(2)}s"></i>`).join('')}</div>
       ${up ? `<div class="sparkles" aria-hidden="true">${Array.from({ length:12 }, (_, i) => `<i style="--a:${i * 30}deg;--d:${(1.2 + (i % 4) * 0.08).toFixed(2)}s"></i>`).join('')}</div>` : ''}
     </div>
-    <span class="eyebrow">Day ${now} · 오늘도 물을 줬어요</span>
-    <h2>${up ? `Your tree became a<br><span class="hl">${esc(after.stage.name)}</span>!` : 'Your coffee tree grew!'}</h2>
-    <p class="muted">${up && now === 30 ? 'The first coffee blossoms are out. ' : up && now === 60 ? 'Your first coffee cherries! ' : ''}${after.next
-      ? `${after.toNext} more diar${after.toNext === 1 ? 'y' : 'ies'} until <b>${esc(after.next.name)}</b>.`
-      : 'Your tree is fully grown. Keep it green!'}</p>
-    <button class="btn cta" type="button" data-close>Keep going</button>
+    <span class="eyebrow">${toP} / ${CoffeeTree.MAX} leaves · 오늘도 물을 줬어요</span>
+    <h2>${title}</h2>
+    <p class="muted">${sub}</p>
+    ${harvested ? `<a class="btn cta" href="shop.html#products">Pick my free coffee ☕</a>
+      <button class="btn" type="button" data-close>Later</button>`
+      : '<button class="btn cta" type="button" data-close>Keep going</button>'}
   </div>`;
   document.body.appendChild(el);
-  const close = () => { el.classList.add('closing'); setTimeout(() => el.remove(), 250); document.removeEventListener('keydown', onKey); rerenderKeep(); };
+  const close = () => { el.classList.add('closing'); setTimeout(() => el.remove(), 250); document.removeEventListener('keydown', onKey);
+    if(harvested){ ui.studentView = 'journal'; render(); setTimeout(() => document.getElementById('coffeeShelf')?.scrollIntoView({ behavior:'smooth' }), 100); } else rerenderKeep(); };
   const onKey = e => { if(e.key === 'Escape') close(); };
   el.addEventListener('click', e => { if(e.target === el || e.target.closest('[data-close]')) close(); });
   document.addEventListener('keydown', onKey);
   setTimeout(() => el.querySelector('[data-close]').focus(), 50);
   setTimeout(() => {                                   // after the water falls, the tree grows
     const art = el.querySelector('.grow-art svg'); if(!art) return;
-    art.outerHTML = CoffeeTree.svg(now, { prevDays:prev });
+    art.outerHTML = CoffeeTree.svg(toP, { prevPoints:fromP });
     el.querySelector('.grow-art').classList.add('grown');
   }, reducedMotion() ? 0 : 1100);
+}
+/* The whole journey in one row: coffee bean → … → harvest. `current` (leaves) marks "You are here". */
+function levelsTimeline(current = null, o = {}){
+  if(!window.CoffeeTree) return '';
+  const here = current == null ? -1 : CoffeeTree.info(current).index;
+  const unit = o.unit || 'day';
+  return `<ol class="levels${o.dark ? ' dark' : ''}">${CoffeeTree.STAGES.map((s, i) => `<li class="lv${i <= here ? ' reached' : ''}${i === here ? ' here' : ''}${s.min === CoffeeTree.MAX ? ' goal' : ''}">
+      <div class="lv-art">${CoffeeTree.svg(s.min, o.wood ? { wood:o.wood } : {})}</div>
+      <span class="lv-day">${s.min === 0 ? 'Start' : unit === 'day' ? `Day ${s.min}` : `${s.min} leaves`}</span>
+      <b>${esc(s.name)}</b><span class="lv-ko">${esc(s.ko)}</span>
+      ${i === here ? '<span class="chip good">You are here</span>' : ''}
+    </li>`).join('')}</ol>`;
+}
+/* Landing: what a harvest turns into. A row of the coffee boxes from the shop, with a link to it. */
+function harvestRewardStrip(){
+  if(!window.ShopData) return '';
+  return `<div class="lp-reward">
+    <div class="lp-reward-boxes" aria-hidden="true">${ShopData.CATALOG.map(p => `<div>${ShopData.art(p.flavor, { label:'' })}</div>`).join('')}</div>
+    <div class="lp-reward-text">
+      <span class="lp-kicker">Harvest reward · 수확 보상</span>
+      <p class="lp-reward-big">Every harvest = a box of <span class="hl">real Korean coffee</span>, shipped free from Seoul.</p>
+      <a class="btn cta" href="shop.html">See the coffee →</a>
+    </div>
+  </div>`;
+}
+function coffeeShelf(sim){
+  const hs = sim ? sim.harvests : [];
+  return `<section class="card" id="coffeeShelf">
+    <div class="row between"><h2>My coffee shelf <span class="ko-sub">나의 커피 선반</span></h2><span class="chip streak">☕ ${hs.length}</span></div>
+    <p class="small muted">Every time your tree reaches ${CoffeeTree.MAX} leaves, you harvest it and plant a new season. Each harvest = <b>a free box of Korean coffee</b>, shipped from Seoul.</p>
+    <div class="row"><a class="btn ${hs.length ? 'primary' : ''} small" href="shop.html#products">${hs.length ? 'Redeem my harvest ☕' : 'See the coffee you can harvest'}</a>
+      ${hs.length ? '<a class="btn small" href="shop.html#orders">My coffee orders</a>' : ''}</div>
+    <div class="shelf">${hs.map((d, i) => `<div class="bag"><span class="bag-art" aria-hidden="true">☕</span><b>Season ${i + 1}</b><span class="small muted">${esc(fmtDay(d))}</span></div>`).join('')}
+      <div class="bag next"><span class="bag-art" aria-hidden="true">🌱</span><b>Season ${(sim ? sim.season : 1)}</b><span class="small muted">${sim ? sim.points : 0} / ${CoffeeTree.MAX} leaves</span></div></div>
+  </section>`;
 }
 
 /* ---------- My Korean journal: the learner's own diaries turned into stats, a mistake notebook and a timeline ---------- */
@@ -1105,6 +1191,7 @@ function sJournal(){
     <div class="card kpi"><span class="eyebrow">Best streak</span><span class="v">${bestStreak()}</span><span class="small muted">days in a row</span></div>
   </div>
   ${growth}
+  ${window.CoffeeTree ? coffeeShelf(treeSim()) : ''}
   <section class="card">
     <div class="row between"><h2>Mistake notebook <span class="ko-sub">실수 노트</span></h2>${mk.length ? `<span class="chip accent">${mk.length} lessons</span>` : ''}</div>
     <p class="small muted">Made automatically from the corrections on your diaries. The mistakes you repeat are at the top.</p>
@@ -1156,6 +1243,8 @@ function aDash(){
   const k = localDate('Asia/Seoul'), rate = s.members ? Math.round(100 * s.streak7 / s.members) : 0;
   return `<div class="row between"><h1>대시보드</h1><div class="row"><span class="chip">서울 기준 ${esc(shortDate(k))} (${WD_KO[weekday(k)]})</span><button class="btn small" data-act="reload">새로고침</button></div></div>
   ${s.reported ? `<div class="alert bad"><span><b>신고된 일기 ${s.reported}개</b>가 확인을 기다리고 있어요.</span><button class="btn small" data-act="go" data-v="review">확인하기</button></div>` : ''}
+  ${(() => { const n = (st.admin.orders || []).filter(o => o.status === 'requested').length;
+    return n ? `<div class="alert warn"><span>☕ <b>커피 주문 ${n}건</b>이 발송을 기다리고 있어요.</span><button class="btn small" data-act="go" data-v="orders">주문 보기</button></div>` : ''; })()}
   ${(st.writing || []).length ? '' : '<div class="alert warn"><span>오늘의 표현이 아직 없어요. <b>supabase/007_writing_expressions.sql</b>을 실행하거나 콘텐츠에서 추가하세요.</span><button class="btn small" data-act="go" data-v="content">콘텐츠</button></div>'}
   <div class="grid4">
     <div class="card kpi"><span class="eyebrow">오늘 학습한 회원</span><span class="v">${s.active_today ?? '-'}</span><span class="small muted">전체 ${s.members ?? '-'}명 중</span></div>
@@ -1316,6 +1405,70 @@ function aMembers(){
   </tbody></table></div></section>`;
 }
 
+/* ---------- admin: coffee orders and products (008_shop.sql) ---------- */
+const ORDER_STATUS = { requested:'요청됨', paid:'결제됨', packing:'포장 중', shipped:'발송됨', delivered:'배송 완료', cancelled:'취소됨' };
+const ORDER_FILTERS = [['open','처리할 주문'], ['shipped','발송됨'], ['delivered','배송 완료'], ['cancelled','취소됨'], ['all','전체']];
+const CARRIERS = ['우체국 EMS', '우체국 K-Packet', '우체국 소형포장물', 'DHL', '기타'];
+function shipLabel(o){
+  return [o.ship_name, o.ship_line1, o.ship_line2, [o.ship_city, o.ship_region, o.ship_postal].filter(Boolean).join(', '), o.ship_country.toUpperCase(), 'Tel ' + o.ship_phone]
+    .filter(Boolean).join('\n');
+}
+function aOrders(){
+  const A = st.admin;
+  if(A.orders == null || A.products == null) return `<h1>주문·상품</h1>
+    <div class="alert warn"><span>쇼핑몰 테이블이 아직 없어요. Supabase SQL Editor에서 <b>supabase/008_shop.sql</b>을 실행한 뒤 새로고침하세요.</span><button class="btn small" data-act="reload">새로고침</button></div>`;
+  const f = ui.orderFilter || 'open';
+  const list = A.orders.filter(o => f === 'all' || (f === 'open' ? ['requested','paid','packing'].includes(o.status) : o.status === f));
+  const count = k => A.orders.filter(o => k === 'all' || (k === 'open' ? ['requested','paid','packing'].includes(o.status) : o.status === k)).length;
+  const orderRow = o => `<section class="card order-admin">
+    <div class="row between"><b>#${o.id} · ${esc((o.order_items || []).map(i => i.name + (i.qty > 1 ? ' × ' + i.qty : '')).join(', '))}</b>
+      <span class="row"><span class="chip ${o.kind === 'harvest' ? 'streak' : 'accent'}">${o.kind === 'harvest' ? '수확 보상' : '구매'}</span>
+      <span class="chip ${o.status === 'cancelled' ? 'bad' : o.status === 'delivered' ? 'good' : o.status === 'requested' ? 'warn' : ''}">${ORDER_STATUS[o.status]}</span></span></div>
+    <p class="small muted">${esc(o.who ? o.who.display_name : '')} · ${esc(o.who ? o.who.country : '')} · ${esc(new Date(o.created_at).toLocaleString('ko-KR', {timeZone:'Asia/Seoul', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'}))} 신청</p>
+    <div class="grid2 order-admin-grid">
+      <div class="stack">
+        <pre class="ship-label">${esc(shipLabel(o))}</pre>
+        ${o.note ? `<p class="small"><b>요청사항:</b> ${esc(o.note)}</p>` : ''}
+        <div><button class="btn small" data-act="copyAddr" data-v="${o.id}">주소 복사</button></div>
+      </div>
+      <div class="stack">
+        <div class="grid2">
+          <div class="field"><label for="os-${o.id}">상태</label><select id="os-${o.id}">${Object.entries(ORDER_STATUS).map(([k, l]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="oc-${o.id}">택배사</label><select id="oc-${o.id}"><option value="">—</option>${CARRIERS.map(c => `<option ${c === o.carrier ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+        </div>
+        <div class="field"><label for="ot-${o.id}">송장 번호</label><input type="text" id="ot-${o.id}" maxlength="60" value="${esc(o.tracking_no)}" placeholder="예: EE123456789KR"></div>
+        <div class="field"><label for="on-${o.id}">관리자 메모 (학생에게 안 보여요)</label><input type="text" id="on-${o.id}" maxlength="500" value="${esc(o.admin_note)}"></div>
+        <div class="row"><button class="btn primary small" data-act="saveOrder" data-v="${o.id}">저장</button>
+          <span class="small muted">상태를 바꾸면 학생에게 알림이 가요.</span></div>
+      </div>
+    </div>
+  </section>`;
+  const P = A.products;
+  const productRow = p => `<div class="wx-row">
+    <div class="row between"><b>${esc(p.name)} <span class="muted small">${esc(p.name_ko)} · ${esc(p.pack)}</span></b>
+      <label class="row small"><input type="checkbox" id="pa-${p.id}" ${p.active ? 'checked' : ''}> 판매대에 보이기</label></div>
+    <div class="grid4">
+      <div class="field"><label for="ph-${p.id}">필요한 수확 수</label><input type="number" id="ph-${p.id}" min="0" max="10" value="${p.harvest_cost}"></div>
+      <div class="field"><label for="ps-${p.id}">재고 (비우면 무제한)</label><input type="number" id="ps-${p.id}" min="0" value="${p.stock ?? ''}"></div>
+      <div class="field"><label for="pp-${p.id}">판매가 USD (나중에)</label><input type="number" id="pp-${p.id}" min="0" step="0.01" value="${p.price_cents == null ? '' : (p.price_cents / 100).toFixed(2)}"></div>
+      <div class="field"><label for="pi-${p.id}">사진 경로 (선택)</label><input type="text" id="pi-${p.id}" maxlength="300" value="${esc(p.image_url)}" placeholder="img/shop/vanilla.jpg"></div>
+    </div>
+    <div class="field"><label for="pd-${p.id}">설명 (영어)</label><input type="text" id="pd-${p.id}" maxlength="600" value="${esc(p.description)}"></div>
+    <div><button class="btn small" data-act="saveProduct" data-v="${p.id}">저장</button></div>
+  </div>`;
+  return `<div class="row between"><h1>주문·상품 <span class="ko-sub">수확 보상 커피 · 나중엔 쇼핑몰</span></h1>
+    <span class="row"><a class="btn small" href="shop.html" target="_blank" rel="noopener">쇼핑몰 페이지 보기</a><button class="btn small" data-act="reload">새로고침</button></span></div>
+  <div class="seg order-filter" role="group" aria-label="주문 필터">${ORDER_FILTERS.map(([k, l]) => `<button data-act="orderFilter" data-v="${k}" aria-pressed="${k === f}">${l} ${count(k)}</button>`).join('')}</div>
+  ${list.length ? list.map(orderRow).join('') : '<section class="card"><p class="muted">여기에 해당하는 주문이 없어요.</p></section>'}
+  <section class="card">
+    <div class="row between"><h2>상품 <span class="ko-sub">${P.length}개</span></h2></div>
+    <p class="small muted">수확 1번 = 커피 1박스가 기본이에요. 비용이 부담되면 "필요한 수확 수"를 2로 올리거나, 재고를 정해 두세요. 판매가는 나중에 유료 쇼핑몰을 열 때 써요(지금은 학생에게 안 보여요).
+      사진은 직접 찍은 상품 사진만 쓰세요. 제조사 홈페이지 사진은 저작권이 있어요.</p>
+    ${P.length ? P.map(productRow).join('') : `<div class="alert warn"><span>아직 상품이 없어요. 카누 24개입 5종(바닐라, 티라미수, 초콜릿, 더블샷, 아메리카노)을 한 번에 넣을 수 있어요.</span>
+      <button class="btn primary small" data-act="seedProducts">기본 상품 5개 넣기</button></div>`}
+  </section>`;
+}
+
 // Saves the YouTube settings card. Returns false (and explains why) when nothing was saved.
 async function saveYtSettings(){
   const id = document.getElementById('ytChan').value.trim().replace(/^.*\/channel\//, '').replace(/[/?#].*$/, '');
@@ -1349,6 +1502,7 @@ const actions = {
     return 'keep';
   },
   exStop(){ ui.typeGoal = null; return 'keep'; },
+  toggleLevels(){ ui.levelsOpen = !ui.levelsOpen; return 'noRender'; },   // <details> opens itself; just remember it
   // today's writing expression
   async practiceDone(){
     const text = (document.getElementById('practiceText')?.value || '').trim();
@@ -1366,6 +1520,38 @@ const actions = {
     if(el && text && !el.value.includes(text)){ el.value = (el.value.trim() ? el.value.trim() + ' ' : '') + text; el.dispatchEvent(new Event('input', { bubbles:true })); }
     if(!el) toast("You've already written today's diary. Try it tomorrow!");
     return 'noRender';
+  },
+  // admin: coffee orders and products
+  orderFilter(v){ ui.orderFilter = v; },
+  async copyAddr(v){
+    const o = (st.admin.orders || []).find(x => x.id === +v); if(!o) return 'noRender';
+    try{ await navigator.clipboard.writeText(shipLabel(o)); toast('주소를 복사했어요.'); }catch(e){ toast('복사가 안 돼요. 주소를 직접 선택해서 복사하세요.'); }
+    return 'noRender';
+  },
+  async saveOrder(v){
+    const get = p => (document.getElementById(`${p}-${v}`)?.value || '').trim();
+    const row = { status:get('os'), carrier:get('oc'), tracking_no:get('ot'), admin_note:get('on') };
+    if(row.status === 'shipped' && !row.tracking_no && !confirm('송장 번호 없이 "발송됨"으로 바꿀까요?')) return 'noRender';
+    const rows = await q(sb.from('orders').update(row).eq('id', +v).select('id'));
+    if(!rows || !rows.length) return toast('저장되지 않았어요. 관리자 계정인지 확인하세요.');
+    await loadShopAdmin(); toast(`#${v} 주문을 저장했어요.`); return 'keep';
+  },
+  async seedProducts(){
+    if(!window.ShopData) return toast('shop-data.js를 불러오지 못했어요.');
+    if((st.admin.products || []).length) return toast('이미 상품이 있어요.');
+    const rows = ShopData.CATALOG.map(({ slug, brand, name, name_ko, description, pack, flavor, allergens, harvest_cost, sort }) =>
+      ({ slug, brand, name, name_ko, description, pack, flavor, allergens, harvest_cost, sort }));
+    await q(sb.from('products').insert(rows)); await loadShopAdmin(); toast(`기본 상품 ${rows.length}개를 넣었어요.`);
+  },
+  async saveProduct(v){
+    const get = p => (document.getElementById(`${p}-${v}`)?.value || '').trim();
+    const num = s => s === '' ? null : Math.max(0, Math.round(+s));
+    const img = get('pi');
+    if(img && !/^(https:\/\/|img\/)/i.test(img)) return toast('사진 경로는 img/로 시작하거나 https:// 주소여야 해요.');
+    const price = get('pp');
+    const row = { active:document.getElementById(`pa-${v}`).checked, harvest_cost:Math.min(10, num(get('ph')) ?? 1), stock:num(get('ps')),
+      price_cents: price === '' ? null : Math.round(+price * 100), image_url:img, description:get('pd') };
+    await q(sb.from('products').update(row).eq('id', +v)); await loadShopAdmin(); toast('상품을 저장했어요.'); return 'keep';
   },
   // admin: writing expressions
   async seedWx(){
@@ -1433,7 +1619,7 @@ const actions = {
     const text = document.getElementById('dText').value.trim();
     if(!text) return toast('Write at least one sentence first.');
     const was = isDone(todayStr());
-    const treeBefore = diaryDays();
+    const treeBefore = treeSim();
     const { error } = await sb.from('diaries').insert({ prompt: document.getElementById('dPrompt').value, body: text });
     if(error){
       if(error.code === '23505') return toast('You already posted today. Your next diary opens at midnight.');
@@ -1441,7 +1627,9 @@ const actions = {
       throw error;
     }
     clearTrial(); ui.feedTab = 'mine'; ui.diaryPrompt = null; await refresh('feed', 'mine');
-    if(diaryDays() > treeBefore) showTreeGrowth(treeBefore, diaryDays());   // watering moment: the tree grows on screen
+    const treeAfter = treeSim();
+    if(treeBefore && treeAfter && (treeAfter.points !== treeBefore.points || treeAfter.harvests.length > treeBefore.harvests.length))
+      showTreeGrowth(treeBefore, treeAfter);   // watering moment: the tree grows (or is harvested) on screen
     else toast(was ? 'Posted. Corrections will show up in your notifications.' : `Posted. Streak +1. You're on ${streak()} days.`);
   },
   feed(v){ ui.feedTab = v; },
@@ -1613,7 +1801,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const fn = actions[b.dataset.act]; if(!fn) return;
-  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop'].includes(b.dataset.act);
+  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels'].includes(b.dataset.act);
   if(ui.busy && !sync) return;
   syncDraft();
   if(!sync){ ui.busy = true; document.body.style.cursor = 'progress'; }

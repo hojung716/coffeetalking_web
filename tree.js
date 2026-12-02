@@ -1,90 +1,136 @@
-/* My coffee tree — grows out of a coffee cup, one leaf per diary day.
-   Stages: seed → sprout → seedling → young plant → little tree → blossoms (30) → coffee cherries (60) → harvest (100).
-   Missed days never shrink the tree; it only looks "thirsty" (droopy, yellowish leaves) until the next diary.
-   Exposes window.CoffeeTree = { svg, info, STAGES }. */
+/* My coffee tree — a real-looking coffee plant growing out of a coffee cup.
+   Growth points: +1 for each diary day. One missed day a week is a free "rest day";
+   every other missed day drops one leaf (−1 point). At 100 points the coffee is harvested,
+   the beans go onto the coffee shelf, and a new season starts from a fresh coffee bean.
+   Stages: bean → sprout → seedling → young plant → coffee shrub → blossoms (30) →
+           green cherries (50) → ripe cherries (75) → harvest (100).
+   Exposes window.CoffeeTree = { svg, info, simulate, STAGES, MAX, REST_EVERY }. */
 (function () {
   'use strict';
+  const MAX = 100, REST_EVERY = 7;
   const STAGES = [
-    { min: 0,   name: 'Coffee seed',   ko: '씨앗' },
-    { min: 1,   name: 'Sprout',        ko: '새싹' },
-    { min: 3,   name: 'Seedling',      ko: '떡잎' },
-    { min: 7,   name: 'Young plant',   ko: '어린 나무' },
-    { min: 14,  name: 'Little tree',   ko: '작은 나무' },
-    { min: 30,  name: 'Blooming tree', ko: '꽃 피는 나무' },
-    { min: 60,  name: 'Cherry tree',   ko: '열매 맺는 나무' },
-    { min: 100, name: 'Harvest tree',  ko: '수확하는 나무' }
+    { min: 0,   name: 'Coffee bean',        ko: '커피콩' },
+    { min: 1,   name: 'Sprout',             ko: '새싹' },
+    { min: 3,   name: 'Seedling',           ko: '떡잎' },
+    { min: 7,   name: 'Young coffee plant', ko: '어린 커피나무' },
+    { min: 14,  name: 'Coffee shrub',       ko: '자라는 커피나무' },
+    { min: 30,  name: 'Coffee blossoms',    ko: '커피꽃' },
+    { min: 50,  name: 'Green coffee cherries', ko: '초록 커피 열매' },
+    { min: 75,  name: 'Ripe coffee cherries',  ko: '빨간 커피 열매' },
+    { min: 100, name: 'Harvest',            ko: '수확' }
   ];
-  const G = 196, CX = 120;                       // ground (coffee surface) and trunk centre
+  const G = 196, CX = 120;
   const rnd = i => { const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
-  // Fixed branch layout so the tree keeps its shape while it grows.
-  const BRANCHES = Array.from({ length: 10 }, (_, i) => ({
-    t: 0.36 + 0.056 * i + rnd(i) * 0.03, side: i % 2 ? 1 : -1, ang: 38 + rnd(i + 20) * 24, len: 0.95 - i * 0.05
-  }));
+  const f = n => n.toFixed(1);
 
-  function stageIndex(days) { let s = 0; STAGES.forEach((st, i) => { if (days >= st.min) s = i; }); return s; }
-  function info(days) {
-    const i = stageIndex(days), stage = STAGES[i], next = STAGES[i + 1] || null;
-    return { index: i, stage, next, toNext: next ? next.min - days : 0,
-             progress: next ? (days - stage.min) / (next.min - stage.min) : 1 };
+  function stageIndex(p) { let s = 0; STAGES.forEach((st, i) => { if (p >= st.min) s = i; }); return s; }
+  function info(p) {
+    const i = stageIndex(p), stage = STAGES[i], next = STAGES[i + 1] || null;
+    return { index: i, stage, next, toNext: next ? next.min - p : 0, progress: next ? (p - stage.min) / (next.min - stage.min) : 1 };
   }
 
-  const leaf = (x, y, rot, s, fill) =>
-    `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)})"><ellipse rx="${s.toFixed(1)}" ry="${(s * 0.47).toFixed(1)}" fill="${fill}"/>` +
-    `<path d="M${(-s * 0.8).toFixed(1)} 0H${(s * 0.8).toFixed(1)}" stroke="#fff" stroke-opacity=".28" stroke-width=".8"/></g>`;
-  const flower = (x, y) =>
-    `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${[0, 72, 144, 216, 288].map(a =>
-      `<ellipse rx="2.6" ry="1.5" cx="2.4" fill="#FFFDF7" transform="rotate(${a})"/>`).join('')}<circle r="1.2" fill="#E9B872"/></g>`;
-  const cherry = (x, y) =>
-    `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle r="3.6" fill="#C8402F"/><circle r="1.1" cx="-1.1" cy="-1.2" fill="#fff" opacity=".55"/></g>`;
-
-  // Every visible piece of the tree, each with a stable key so new pieces can "pop" in.
-  function parts(days, thirsty, wood = '#6B4226') {
-    const out = [];
-    if (days <= 0) {
-      out.push({ key: 'seed', svg: `<ellipse cx="${CX}" cy="${G - 13}" rx="8" ry="5.4" fill="#7A4E2D"/><path d="M${CX - 4} ${G - 13}q4 -3.5 8 0" stroke="#4A2F1C" stroke-width="1.3" fill="none"/>` });
-      return out;
-    }
-    const green = i => thirsty ? (i % 2 ? '#A39A58' : '#8E8D4E') : (['#2F6B3A', '#3E8A4B', '#4FA05C'][i % 3]);
-    if (days < 3) {                              // sprout: a stem and a couple of soft leaves
-      const h = 16 + days * 7;
-      out.push({ key: 'trunk', svg: `<path d="M${CX} ${G} C ${CX - 3} ${G - h * 0.5}, ${CX + 3} ${G - h * 0.7}, ${CX} ${G - h}" stroke="#5E8C3A" stroke-width="3" fill="none" stroke-linecap="round"/>` });
-      out.push({ key: 'cot1', svg: leaf(CX - 6, G - h, thirsty ? -35 : -55, 9, thirsty ? '#A39A58' : '#5FA35A') });
-      out.push({ key: 'cot2', svg: leaf(CX + 6, G - h, thirsty ? 35 : 55, 9, thirsty ? '#8E8D4E' : '#6DB467') });
-      if (days >= 2) out.push({ key: 'cot3', svg: leaf(CX, G - h * 0.55, -25, 7, thirsty ? '#A39A58' : '#4FA05C') });
-      return out;
-    }
-    const g = Math.sqrt(Math.min(days, 100) / 100);
-    const trunkH = 34 + 138 * g, w = 4 + 11 * g, topY = G - trunkH;
-    out.push({ key: 'trunk', svg:
-      `<path d="M${CX - w / 2} ${G} C ${CX - w / 2} ${G - trunkH * 0.4}, ${CX - w * 0.22} ${G - trunkH * 0.82}, ${CX - 1} ${topY} L ${CX + 1} ${topY} ` +
-      `C ${CX + w * 0.22} ${G - trunkH * 0.82}, ${CX + w / 2} ${G - trunkH * 0.4}, ${CX + w / 2} ${G} Z" fill="${wood}"/>` });
-    const ends = [];
-    const nb = Math.min(BRANCHES.length, Math.floor((days - 1) / 3));
-    for (let b = 0; b < nb; b++) {
-      const br = BRANCHES[b], sy = G - trunkH * br.t;
-      const L = (24 + 74 * g) * br.len * Math.min(1, 0.55 + (days - (b * 3 + 1)) / 12);
-      const a = br.ang * Math.PI / 180, ex = CX + br.side * Math.sin(a) * L, ey = sy - Math.cos(a) * L;
-      out.push({ key: 'br' + b, svg: `<path d="M${CX} ${sy.toFixed(1)} Q ${(CX + br.side * Math.sin(a) * L * 0.55).toFixed(1)} ${(sy - Math.cos(a) * L * 0.35).toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}" stroke="${wood}" stroke-width="${Math.max(1.6, w * 0.34).toFixed(1)}" fill="none" stroke-linecap="round"/>` });
-      ends.push({ sy, ex, ey, side: br.side });
-    }
-    // a place on the tree for piece i: along a branch, or in the crown above the trunk
-    const spot = (i, salt) => {
-      if (ends.length && i % 4 !== 3) {
-        const e = ends[i % ends.length], u = Math.min(1, 0.45 + rnd(i + salt + 100) * 0.62);
-        return { x: CX + (e.ex - CX) * u + (rnd(i + salt + 200) - 0.5) * 12, y: e.sy + (e.ey - e.sy) * u + (rnd(i + salt + 300) - 0.5) * 12, side: e.side };
+  /* ---------- growth rules, replayed from the diary dates ---------- */
+  const addD = (ds, n) => { const d = new Date(ds + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const between = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
+  // dates: 'YYYY-MM-DD' of each diary (learner's local date); today: learner's local date.
+  function simulate(dates, today) {
+    const set = new Set(dates), sorted = [...set].sort();
+    const out = { points: 0, season: 1, harvests: [], lostSinceLast: 0, totalLost: 0, lastRest: null,
+                  restAvailable: true, wroteToday: set.has(today), wroteYesterday: set.has(addD(today, -1)) };
+    if (!sorted.length) return out;
+    let pts = 0, lastRest = null, lost = 0;
+    for (let d = sorted[0]; d <= today; d = addD(d, 1)) {
+      if (set.has(d)) {
+        pts++; lost = 0;
+        if (pts >= MAX) { out.harvests.push(d); pts = 0; }          // harvest, then a new season
+      } else if (d < today) {                                        // a past day without a diary
+        if (!lastRest || between(lastRest, d) >= REST_EVERY) lastRest = d;   // free rest day
+        else if (pts > 0) { pts--; lost++; out.totalLost++; }               // drop a leaf
       }
-      const ang = rnd(i + salt + 500) * Math.PI * 2, r = (8 + 30 * g) * Math.sqrt(rnd(i + salt + 600));
-      return { x: CX + Math.cos(ang) * r, y: topY + Math.sin(ang) * r * 0.7 - 4, side: Math.cos(ang) >= 0 ? 1 : -1 };
-    };
-    const nLeaves = Math.min(80, days);          // one new leaf for every diary day
-    for (let i = 0; i < nLeaves; i++) {
-      const p = spot(i, 0);
-      const rot = p.side * (35 + rnd(i + 400) * 60) - 15 + (thirsty ? p.side * 28 : 0);
-      out.push({ key: 'lf' + i, svg: leaf(p.x, p.y + (thirsty ? 2 : 0), rot, 7 + 3.4 * g, green(i)) });
     }
-    // A new stage opens with a small burst (4 blossoms / 4 cherries), then one more each diary day.
-    if (days >= 30) for (let i = 0; i < Math.min(16, days - 26); i++) { const p = spot(i * 7 + 3, 1000); out.push({ key: 'fl' + i, svg: flower(p.x, p.y) }); }
-    if (days >= 60) for (let i = 0; i < Math.min(18, days - 56); i++) { const p = spot(i * 5 + 1, 2000); out.push({ key: 'ch' + i, svg: cherry(p.x, p.y) }); }
+    out.points = pts; out.season = out.harvests.length + 1; out.lostSinceLast = lost; out.lastRest = lastRest;
+    out.restAvailable = !lastRest || between(lastRest, today) >= REST_EVERY;
+    return out;
+  }
+
+  /* ---------- drawing ---------- */
+  // Coffee leaf: long, pointed at both ends, glossy, with a midrib.
+  const leaf = (x, y, rot, s, fill) =>
+    `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(rot)})"><path d="M0 0Q${f(s * 0.5)} ${f(-s * 0.36)} ${f(s)} 0Q${f(s * 0.5)} ${f(s * 0.36)} 0 0Z" fill="${fill}"/>` +
+    `<path d="M${f(s * 0.08)} 0H${f(s * 0.9)}" stroke="#fff" stroke-opacity=".32" stroke-width=".8"/></g>`;
+  // Coffee blossom cluster: a few white five-pointed stars.
+  const blossom = (x, y, k) => `<g transform="translate(${f(x)} ${f(y)})">${[0, 1, 2].slice(0, 2 + (k % 2)).map(j => {
+      const dx = (j - 1) * 3.4, dy = j % 2 ? -2.4 : 1;
+      return `<g transform="translate(${f(dx)} ${f(dy)})">${[0, 72, 144, 216, 288].map(a => `<ellipse rx="2.3" ry=".9" cx="1.9" fill="#FFFEF8" transform="rotate(${a})"/>`).join('')}<circle r=".8" fill="#F1D98A"/></g>`;
+    }).join('')}</g>`;
+  // Coffee cherries: a tight cluster, green while unripe, red when ripe.
+  const cherries = (x, y, color, k) => `<g transform="translate(${f(x)} ${f(y)})">${[[0, 0], [3.6, 1.2], [-3.2, 1.6], [0.6, 3.4]].slice(0, 2 + (k % 3)).map(([dx, dy]) =>
+      `<circle cx="${dx}" cy="${dy}" r="2.6" fill="${color}"/><circle cx="${dx - 0.8}" cy="${dy - 0.9}" r=".7" fill="#fff" opacity=".5"/>`).join('')}</g>`;
+  const bean = (x, y, s) => `<g transform="translate(${f(x)} ${f(y)}) rotate(-20)"><ellipse rx="${f(s)}" ry="${f(s * 0.7)}" fill="#6B4226"/>` +
+    `<path d="M${f(-s * 0.8)} 0C${f(-s * 0.3)} ${f(-s * 0.35)} ${f(s * 0.3)} ${f(s * 0.35)} ${f(s * 0.8)} 0" stroke="#C99A6B" stroke-width="1.3" fill="none"/></g>`;
+
+  function parts(p, o) {
+    const out = [], thirsty = !!o.thirsty, wood = o.wood || '#6B4226';
+    const green = i => thirsty ? (i % 2 ? '#A89F55' : '#958F4C') : (['#2E5E34', '#3B7A40', '#2A5230'][i % 3]);
+    if (p <= 0) { out.push({ key: 'bean', svg: bean(CX, G - 14, 11) }); return out; }
+    if (p < 3) {                                   // sprout: a hook-shaped stem still wearing the bean husk
+      const h = 14 + p * 9;
+      out.push({ key: 'trunk', svg: `<path d="M${CX} ${G} C ${CX - 4} ${G - h * 0.5}, ${CX + 4} ${G - h * 0.8}, ${CX} ${G - h}" stroke="#6E9A43" stroke-width="3" fill="none" stroke-linecap="round"/>` });
+      if (p === 1) out.push({ key: 'husk', svg: bean(CX + 1, G - h - 3, 5.5) });
+      else {
+        out.push({ key: 'cot1', svg: `<ellipse cx="${CX - 7}" cy="${G - h}" rx="8" ry="5" fill="${thirsty ? '#A89F55' : '#6FAE52'}" transform="rotate(-18 ${CX - 7} ${G - h})"/>` });
+        out.push({ key: 'cot2', svg: `<ellipse cx="${CX + 7}" cy="${G - h}" rx="8" ry="5" fill="${thirsty ? '#958F4C' : '#7DBA5C'}" transform="rotate(18 ${CX + 7} ${G - h})"/>` });
+      }
+      return out;
+    }
+    const g = Math.sqrt(Math.min(p, MAX) / MAX);
+    const trunkH = 40 + 138 * g, w = 4 + 9 * g, topY = G - trunkH;
+    out.push({ key: 'trunk', svg:
+      `<path d="M${f(CX - w / 2)} ${G} C ${f(CX - w / 2)} ${f(G - trunkH * 0.45)}, ${f(CX - w * 0.2)} ${f(G - trunkH * 0.85)}, ${CX - 1} ${f(topY)} L ${CX + 1} ${f(topY)} ` +
+      `C ${f(CX + w * 0.2)} ${f(G - trunkH * 0.85)}, ${f(CX + w / 2)} ${f(G - trunkH * 0.45)}, ${f(CX + w / 2)} ${G} Z" fill="${wood}"/>` });
+
+    // Tiers of opposite branches, spreading almost sideways and drooping a little at the tips.
+    const tiers = Math.min(6, Math.max(1, Math.floor((p - 3) / 5) + 1));
+    const branches = [];
+    for (let t = 0; t < tiers; t++) {
+      const y = G - trunkH * (0.32 + t * 0.105);
+      const reach = (30 + 66 * g) * (1 - t * 0.09) * Math.min(1, 0.5 + (p - (3 + t * 5)) / 14);
+      for (const side of [-1, 1]) {
+        const ex = CX + side * reach, ey = y - reach * 0.12 + reach * 0.16 * rnd(t * 2 + (side > 0 ? 1 : 0));
+        const key = `br${t}${side > 0 ? 'r' : 'l'}`;
+        out.push({ key, svg: `<path d="M${CX} ${f(y)} Q ${f(CX + side * reach * 0.55)} ${f(y - reach * 0.22)} ${f(ex)} ${f(ey)}" stroke="${wood}" stroke-width="${f(Math.max(1.4, w * 0.3))}" fill="none" stroke-linecap="round"/>` });
+        branches.push({ y, ex, ey, side, reach });
+      }
+    }
+    // Leaf slots: the crown first, then node by node outward on every branch (pairs facing each other).
+    const at = (b, u) => {               // point on branch b's curve at 0..1
+      const mx = CX + b.side * b.reach * 0.55, my = b.y - b.reach * 0.22;
+      const x = (1 - u) * (1 - u) * CX + 2 * (1 - u) * u * mx + u * u * b.ex;
+      const y = (1 - u) * (1 - u) * b.y + 2 * (1 - u) * u * my + u * u * b.ey;
+      return { x, y };
+    };
+    const slots = [{ x: CX, y: topY, rot: -60 }, { x: CX, y: topY, rot: -120 }, { x: CX, y: topY + 8, rot: -25 }, { x: CX, y: topY + 8, rot: -155 }];
+    for (const u of [0.35, 0.6, 0.82, 1]) for (const b of branches) {
+      const pt = at(b, u), base = b.side > 0 ? 0 : 180;
+      slots.push({ x: pt.x, y: pt.y, rot: base - b.side * 42, node: true }, { x: pt.x, y: pt.y, rot: base + b.side * 48 });
+    }
+    const leafSize = 13 + 5 * g, nLeaves = Math.min(p, slots.length);
+    for (let i = 0; i < nLeaves; i++) {
+      const s = slots[i], droop = thirsty ? (s.rot > -90 && s.rot < 90 ? 24 : -24) : 0;
+      out.push({ key: 'lf' + i, svg: leaf(s.x, s.y + (thirsty ? 1.5 : 0), s.rot + droop, leafSize, green(i)) });
+    }
+    // Blossoms and cherries sit at the nodes (where leaves meet the branch).
+    const nodes = slots.filter(s => s.node);
+    // Blossoms open from 30, then give way to cherries after 50.
+    const bloom = p < 30 ? 0 : p < 50 ? Math.min(nodes.length, p - 26) : Math.max(0, Math.min(nodes.length, 10 - (p - 50)));
+    for (let i = 0; i < bloom; i++) { const n = nodes[(i * 7) % nodes.length]; out.push({ key: 'fl' + i, svg: blossom(n.x, n.y + 2, i) }); }
+    const fruit = p < 50 ? 0 : Math.min(nodes.length, 8 + Math.round((p - 50) * 1.2));
+    const ripe = p < 75 ? 0 : (p - 74) / 26;      // share of red clusters
+    for (let i = 0; i < fruit; i++) {
+      const n = nodes[(i * 5 + 3) % nodes.length];
+      const color = (i / Math.max(1, fruit)) < ripe || p >= MAX ? '#C8402F' : (i % 3 === 0 && p >= 70 ? '#D98E2B' : '#7DB24A');
+      out.push({ key: 'ch' + i, svg: cherries(n.x + 2, n.y + 4, color, i) });
+    }
     return out;
   }
 
@@ -93,22 +139,25 @@
     `<path d="M66 192h108v20a54 48 0 0 1-54 48a54 48 0 0 1-54-48z" fill="#F3E2C7"/>` +
     `<ellipse cx="${CX}" cy="192" rx="54" ry="9" fill="#FFF6E8"/><ellipse cx="${CX}" cy="193" rx="47" ry="6.5" fill="#4A3426"/>` +
     `<path d="M84 214c0 18 10 30 22 36" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".5"/>`;
+  // Leaves lost to missed days lie on the soil (up to 6 shown).
+  const fallen = n => Array.from({ length: Math.min(6, n) }, (_, i) =>
+    leaf(CX - 34 + i * 13 + rnd(i + 900) * 4, 191 + rnd(i + 950) * 3, -10 + rnd(i + 990) * 40 - 20, 9, i % 2 ? '#8C6A3B' : '#A07A41')).join('');
 
-  /* svg(days, { thirsty, prevDays, sway }) — prevDays marks the pieces added since then, so they pop in. */
-  function svg(days, o = {}) {
-    const list = parts(days, !!o.thirsty, o.wood);
-    const before = o.prevDays != null ? new Set(parts(o.prevDays, !!o.thirsty, o.wood).map(p => p.key)) : null;
+  /* svg(points, { thirsty, fallen, prevPoints, wood, sway }) — prevPoints marks new pieces so they pop in. */
+  function svg(p, o = {}) {
+    const list = parts(p, o);
+    const before = o.prevPoints != null ? new Set(parts(o.prevPoints, o).map(x => x.key)) : null;
     let k = 0;
-    const body = list.map(p => {
-      const isNew = before && !before.has(p.key);
-      return `<g class="tp${isNew ? ' pop' : ''}"${isNew ? ` style="--d:${(k++ * 0.07).toFixed(2)}s"` : ''}>${p.svg}</g>`;
+    const body = list.map(x => {
+      const isNew = before && !before.has(x.key);
+      return `<g class="tp${isNew ? ' pop' : ''}"${isNew ? ` style="--d:${(k++ * 0.06).toFixed(2)}s"` : ''}>${x.svg}</g>`;
     }).join('');
-    const glow = days >= 100
+    const glow = p >= MAX
       ? `<defs><radialGradient id="ctGlow"><stop offset="0" stop-color="#FFE7A8" stop-opacity=".9"/><stop offset="1" stop-color="#FFE7A8" stop-opacity="0"/></radialGradient></defs>` +
-        `<circle class="ct-glow" cx="${CX}" cy="70" r="92" fill="url(#ctGlow)"/>` : '';
-    return `<svg class="ctree${o.sway ? ' sway' : ''}${o.thirsty ? ' thirsty' : ''}" viewBox="0 0 240 264" role="img" aria-label="Coffee tree after ${days} diary days">` +
-      `${glow}<g class="canopy">${body}</g>${POT}</svg>`;
+        `<circle class="ct-glow" cx="${CX}" cy="80" r="96" fill="url(#ctGlow)"/>` : '';
+    return `<svg class="ctree${o.sway ? ' sway' : ''}${o.thirsty ? ' thirsty' : ''}" viewBox="0 0 240 264" role="img" aria-label="Coffee tree, ${p} leaves">` +
+      `${glow}<g class="canopy">${body}</g>${POT}${o.fallen ? `<g class="fallen">${fallen(o.fallen)}</g>` : ''}</svg>`;
   }
 
-  window.CoffeeTree = { svg, info, STAGES };
+  window.CoffeeTree = { svg, info, simulate, STAGES, MAX, REST_EVERY };
 })();
