@@ -723,8 +723,8 @@ function renderLanding(){
       <div class="lp-faq">
         <details><summary>What level do I need?</summary><p>If you can read Hangul, you can start. Everything comes with English and romanization.</p></details>
         <details><summary>How much time does it take?</summary><p>About five minutes a day.</p></details>
-        <details><summary>Who corrects my diary?</summary><p>The coffeetalking teacher, plus Korean helpers and other learners. Teacher corrections are marked.</p></details>
-        <details><summary>Can other people read my diary?</summary><p>Signed-in members can read diaries and suggest corrections. They see your display name and country, never your email.</p></details>
+        <details><summary>Who corrects my diary?</summary><p>Only the coffeetalking teacher. Every diary gets a real teacher correction, never a guess from another learner.</p></details>
+        <details><summary>Can other people read my diary?</summary><p>Signed-in members can read and like diaries, and see the teacher's corrections. They see your display name and country, never your email.</p></details>
         <details><summary>Is it free?</summary><p>${inFreePeriod()
           ? `Yes, everything is free until ${freeDateLabel()}. After that it's ${esc(launchPrice())} a month.`
           : `Membership is ${esc(launchPrice())} a month, and you can cancel anytime.`} The diaries you write are saved in your journal, and you can always read them.</p></details>
@@ -972,15 +972,15 @@ function diaryCard(d){
   if(open){
     body = d.corrections.slice().sort((a, b) => a.id - b.id).map(c => `<div class="corr ${c.role}"><div class="row"><b class="small">${esc(c.author ? c.author.display_name : '')}</b>${
       c.role === 'teacher' ? '<span class="chip teacher">Teacher</span>' : c.role === 'helper' ? '<span class="chip accent">Helper</span>' : '<span class="chip">Learner</span>'}</div>
-      <p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}</div>`).join('') || '<p class="small muted">No corrections yet.</p>';
-    if(!mine){
+      <p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}</div>`).join('') || '<p class="small muted">The teacher will correct it soon.</p>';
+    if(!mine && isAdmin()){                        // only the teacher corrects (enforced by 010_teacher_only_corrections.sql)
       const tid = 'sug-' + d.id;
       body += ui.suggestFor === d.id
         ? `<div class="field"><label for="${tid}">Your corrected version</label><textarea id="${tid}" class="ko-input" rows="3">${esc(d.body)}</textarea></div>
            ${Hangul.panel(tid)}
            <div class="field"><label for="sugn-${d.id}">Short note (optional)</label><input type="text" id="sugn-${d.id}" maxlength="500" placeholder="Why did you change it?"></div>
            <div class="row"><button class="btn primary small" data-act="sendSuggest" data-v="${d.id}">Send correction</button><button class="btn small" data-act="cancelSuggest">Cancel</button></div>`
-        : `<button class="btn small" data-act="suggest" data-v="${d.id}">Suggest a correction</button>`;
+        : `<button class="btn small" data-act="suggest" data-v="${d.id}">Correct as the teacher</button>`;
     }
   }
   return `<article class="diary">
@@ -1011,7 +1011,7 @@ function sDiary(){
   const mineToday = st.diaries.find(d => d.author_id === st.me.id && d.local_date === t);
   let list = st.diaries;
   if(ui.feedTab === 'all') list = withSamples(list);
-  if(ui.feedTab === 'pending') list = list.filter(d => !d.corrections.length && d.author_id !== st.me.id);
+  if(ui.feedTab === 'pending') ui.feedTab = 'all';   // the old 'Needs correction' tab: only the teacher corrects now
   if(ui.feedTab === 'mine') list = list.filter(d => d.author_id === st.me.id);
   const promptOpts = Array.from(new Set([p, ...st.prompts.map(x => x.ko), '자유 주제 (free topic)']));
   return `
@@ -1021,7 +1021,7 @@ function sDiary(){
     ${mineToday.prompt ? `<span class="small muted">주제: ${esc(mineToday.prompt)}</span>` : ''}
     <p class="text" style="font-size:17px">${esc(mineToday.body)}</p>
     <p class="small">You can post one diary a day. Your next diary opens in <b data-clock="next">${fmtDur(msToMidnight(st.me.timezone))}</b> (midnight in ${esc(st.me.timezone)}).</p>
-    <div class="row"><button class="btn primary" data-act="feed" data-v="pending">Correct someone else's diary</button></div>
+    <div class="row"><button class="btn primary" data-act="feed" data-v="all">Read other learners' diaries</button></div>
   </section>` : !isMember() && freeLeft() <= 0 ? paywallCard() : `<section class="card">
     <div class="row between"><span class="eyebrow">Write · 쓰기</span>${!isMember()
       ? `<span class="chip streak">Free diary ${st.plan.used + 1} of ${st.plan.free_limit}</span>`
@@ -1032,10 +1032,10 @@ function sDiary(){
     <div class="field"><label for="dText">Write 2-5 sentences in Korean. Mistakes are welcome.</label>
       <textarea id="dText" class="genkoji ko-input" maxlength="2000" placeholder="오늘은..."></textarea></div>
     ${Hangul.panel('dText')}
-    <div class="row"><button class="btn primary" data-act="postDiary">Post today's diary</button><span class="small muted">You can post once a day. Learners, helpers, and the teacher can correct it.</span></div>
+    <div class="row"><button class="btn primary" data-act="postDiary">Post today's diary</button><span class="small muted">You can post once a day. The teacher corrects every diary.</span></div>
   </section>`}
   <div class="row" aria-label="Diary feed">
-    ${[['all','Latest'],['pending','Needs correction'],['mine','My diaries']].map(([k, l]) => `<button class="btn small ${ui.feedTab === k ? 'primary' : ''}" data-act="feed" data-v="${k}">${l}</button>`).join('')}
+    ${[['all','Latest'],['mine','My diaries']].map(([k, l]) => `<button class="btn small ${ui.feedTab === k ? 'primary' : ''}" data-act="feed" data-v="${k}">${l}</button>`).join('')}
     <button class="btn small" data-act="reload">Refresh</button>
   </div>
   <div class="stack">${list.map(diaryCard).join('') || '<p class="muted">Nothing here yet.</p>'}</div>`;
@@ -1615,7 +1615,7 @@ function aReview(){
 function aMembers(){
   const roleKo = {student:'학생', helper:'첨삭 도우미', admin:'관리자'};
   return `<h1>회원 관리 <span class="ko-sub">${st.admin.members.length}명</span></h1>
-  <section class="card"><p class="small muted">첨삭 도우미는 일기에 "Helper" 배지로 첨삭할 수 있어요. 한국인 회원이나 실력 좋은 학생에게 주세요. 관리자 지정은 README의 SQL로 해요.</p>
+  <section class="card"><p class="small muted">첨삭은 이제 <b>선생님(관리자)만</b> 할 수 있어요. "첨삭 도우미" 역할은 남아 있지만 첨삭 권한은 없어요. 관리자 지정은 README의 SQL로 해요.</p>
   <div class="tablewrap"><table><thead><tr><th>이름</th><th>국가</th><th>가입일</th><th>역할</th></tr></thead><tbody>
   ${st.admin.members.map(m => `<tr><td>${esc(m.display_name)}</td><td>${esc(m.country)}</td><td class="num">${esc(m.created_at.slice(0, 10))}</td>
     <td>${m.role === 'admin' ? '<span class="chip teacher">관리자</span>' : `<select id="role-${m.id}" data-change="memberRole" data-id="${m.id}" aria-label="${esc(m.display_name)} 역할">
