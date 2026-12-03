@@ -138,9 +138,16 @@ document.addEventListener('input', e => {
   if(e.target.value.length < g.start) g.start = e.target.value.length;   // the learner deleted back past the start
   updateGuide();
 });
+// Country <select>: the 30 countries with the most Korean learners first, then every country A to Z (places.js).
 function countryOptions(cur){
+  if(window.Places) return Places.countryOptions(cur, [...COUNTRIES, 'South Korea']);
   const list = [...COUNTRIES, ...COUNTRY_EXTRA]; if(cur && !list.includes(cur)) list.unshift(cur);
   return `<option value="" ${cur ? '' : 'selected'} disabled>Choose your country</option>` + list.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
+}
+// Time zone <select>: grouped by country ("United States · New York"), the learner's own country first.
+function tzOptions(cur, country){
+  if(window.Places) return Places.tzOptions(cur, country);
+  return Array.from(new Set([cur, ...TZ_OPTIONS])).map(z => `<option ${z === cur ? 'selected' : ''}>${esc(z)}</option>`).join('');
 }
 
 /* ---------- subtitle files (.srt / .vtt / .sbv / plain text) ---------- */
@@ -221,10 +228,53 @@ function todayWriting(ds){
   const d = ds || (st.me ? todayStr() : localDate(detectTz()));
   return list[dayNum(d) % list.length];
 }
-function todayPrompt(ds = todayStr()){ return st.prompts.length ? st.prompts[dayNum(ds) % st.prompts.length] : {ko:'자유 주제', en:'Free topic'}; }
+function todayPrompt(ds = todayStr()){ const list = activePrompts(st.prompts); return list[dayNum(ds) % list.length]; }
+/* Diary topics that make people write a real diary: what happened, who was there, how it felt and why.
+   Used until the admin saves topics of their own (관리자 → 콘텐츠 → 일기 주제). */
+const DIARY_PROMPTS = [
+  { ko:'오늘 가장 기억에 남는 순간', en:'The moment you remember most from today' },
+  { ko:'오늘 나를 웃게 한 일', en:'Something that made you smile today' },
+  { ko:'오늘 조금 힘들었던 일', en:'Something that was a little hard today' },
+  { ko:'오늘 처음 해 본 것', en:'Something you did for the first time' },
+  { ko:'오늘 만난 사람과 나눈 이야기', en:'Someone you met today and what you talked about' },
+  { ko:'오늘 먹은 것 중 제일 맛있었던 것', en:'The best thing you ate today, and how it made you feel' },
+  { ko:'오늘 고마웠던 사람', en:'Someone you felt thankful to today' },
+  { ko:'오늘 내 기분을 날씨로 말하면', en:'If your mood today were the weather, what would it be?' },
+  { ko:'요즘 나를 설레게 하는 것', en:'Something that makes you excited these days' },
+  { ko:'오늘 새로 배운 것', en:'Something new you learned today' },
+  { ko:'오늘 나를 칭찬하고 싶은 일', en:'Something you want to praise yourself for today' },
+  { ko:'오늘 아쉬웠던 일과 내일 해 보고 싶은 것', en:'Something you wish went better, and what you will try tomorrow' },
+  { ko:'이번 주말에 한 일과 그때의 기분', en:'What you did this weekend and how you felt' },
+  { ko:'자유 주제: 나의 하루', en:'Free topic: my day' }
+];
+// The first starter topics (shopping, K-beauty …) read like product reviews, not diaries: replace them with DIARY_PROMPTS.
+const OLD_PROMPTS = new Set(['오늘 편의점에서 산 것', '내가 제일 좋아하는 K-뷰티 제품', '이번 주말에 한 일', '요즘 빠진 한국 음식', '한국에 가면 제일 먼저 하고 싶은 것']);
+function usingStarterPrompts(list){ return !list || !list.length || list.every(p => OLD_PROMPTS.has(p.ko)); }
+function activePrompts(list){ return usingStarterPrompts(list) ? DIARY_PROMPTS : list; }
+/* The diary guide under the writing box: questions that lead to a real diary, with starters and feeling words to tap in. */
+const DIARY_STEPS = [
+  ['무엇을 했어요?', 'What did you do?', ['오늘은 ', '아침에 ', '저녁에 ']],
+  ['누구와, 어디에서?', 'Who with? Where?', ['친구하고 같이 ', '혼자 ', '집에서 ']],
+  ['기분이 어땠어요?', 'How did you feel?', ['그래서 기분이 ', '정말 ']],
+  ['왜 그랬어요?', 'Why did you feel that way?', ['왜냐하면 ', '그래서 ', '그런데 ']],
+  ['내일은?', 'And tomorrow?', ['내일은 ', '다음에는 ']]
+];
+const FEELINGS = [['좋았어요','good (기분이 좋았어요)'],['안 좋았어요','not good'],['기뻤어요','happy'],['행복했어요','so happy'],['설렜어요','excited'],['뿌듯했어요','proud'],['재미있었어요','fun'],['편안했어요','relaxed'],
+  ['신기했어요','amazed'],['고마웠어요','thankful'],['피곤했어요','tired'],['심심했어요','bored'],['긴장됐어요','nervous'],['속상했어요','upset'],['아쉬웠어요','wish it went better'],['외로웠어요','lonely']];
+function diaryGuide(target){
+  return `<details class="dguide" ${ui.guideClosed ? '' : 'open'}>
+    <summary data-act="guideToggle">Diary guide · 이렇게 써 보세요 <span class="muted small">Tap to add a starter</span></summary>
+    <ol class="dg-steps">${DIARY_STEPS.map(([ko, en, starts]) => `<li><span class="dg-q"><b>${esc(ko)}</b> <span class="muted small">${esc(en)}</span></span>
+      <span class="dg-starts">${starts.map(s => `<button type="button" class="chip-btn" data-act="dgInsert" data-v="${esc(s)}" data-target="${target}">${esc(s.trim())}…</button>`).join('')}</span></li>`).join('')}</ol>
+    <div class="dg-feel"><span class="small"><b>Feeling words</b> · 기분 표현</span>
+      <div class="dg-feel-list">${FEELINGS.map(([ko, en]) => `<button type="button" class="feel" data-act="dgInsert" data-v="${esc(ko)} " data-target="${target}" title="${esc(en)}">${esc(ko)}<small>${esc(en)}</small></button>`).join('')}</div></div>
+  </details>`;
+}
 function hasTeacher(d){ return d.corrections.some(c => c.role === 'teacher'); }
 function unread(){ return st.notifs.filter(n => !n.read).length; }
 function isAdmin(){ return st.me && st.me.role === 'admin'; }
+// Who may correct diaries: the teacher (admin) and the helpers the admin picks on 회원. Enforced by 010_teacher_only_corrections.sql.
+function canCorrect(){ return !!st.me && (st.me.role === 'admin' || st.me.role === 'helper'); }
 function deadlineText(){
   const ms = fmtDur(msToMidnight(st.me.timezone)), s = streak();
   if(isDone(todayStr())) return `Today counts. Your next day starts in ${ms}.`;
@@ -490,7 +540,7 @@ async function loadPublic(){
       loadWriting()
     ]);
     st.public = { videos:[], today: writing.length ? writing[dayNum(t) % writing.length] : null,
-                  prompt: prompts.length ? prompts[dayNum(t) % prompts.length] : null };
+                  prompt: (ps => ps[dayNum(t) % ps.length])(activePrompts(prompts)) };
   }catch(e){ console.error(e); st.public = { videos:[], today:null, prompt:null }; }
 }
 
@@ -517,7 +567,7 @@ function renderLanding(){
   app.classList.add('landing-mode');
   document.body.classList.add('on-landing');
   const p = st.public || {}, picked = ui.lpPains || [];
-  const prompt = p.prompt || { ko:'오늘 마신 음료', en:'A drink you had today' };
+  const prompt = p.prompt || DIARY_PROMPTS[0];
   const lit =idxs => idxs.some(i => picked.includes(i)) ? 'is-picked' : '';
   const stamps = `<div class="week lp-stamps">${[16,17,18,19,20,21,22].map((d, i) =>
     `<div class="day"><span class="dot ${i < 6 ? 'done' : 'today'}" style="--i:${i}">${d}</span>${WD[(i + 1) % 7]}</div>`).join('')}</div>`;
@@ -723,7 +773,7 @@ function renderLanding(){
       <div class="lp-faq">
         <details><summary>What level do I need?</summary><p>If you can read Hangul, you can start. Everything comes with English and romanization.</p></details>
         <details><summary>How much time does it take?</summary><p>About five minutes a day.</p></details>
-        <details><summary>Who corrects my diary?</summary><p>Only the coffeetalking teacher. Every diary gets a real teacher correction, never a guess from another learner.</p></details>
+        <details><summary>Who corrects my diary?</summary><p>The coffeetalking teacher, and a few helpers the teacher picked. Other learners can read your diary, but they can't change it.</p></details>
         <details><summary>Can other people read my diary?</summary><p>Signed-in members can read and like diaries, and see the teacher's corrections. They see your display name and country, never your email.</p></details>
         <details><summary>Is it free?</summary><p>${inFreePeriod()
           ? `Yes, everything is free until ${freeDateLabel()}. After that it's ${esc(launchPrice())} a month.`
@@ -832,15 +882,16 @@ document.addEventListener('input', e => {
 function renderLogin(){ renderLanding(); }
 function renderOnboarding(){
   setChrome(false);
-  const tz = detectTz(), opts = Array.from(new Set([tz, ...TZ_OPTIONS]));
+  const tz = detectTz();
   appColumn().innerHTML = `<section class="card login">
     <span class="eyebrow">Welcome · 환영해요</span>
     <h1 class="hero">Tell us a little about you</h1>
     <form id="onboardForm" class="stack">
       <div class="field"><label for="obName">Display name</label><input type="text" id="obName" maxlength="30" required value="${esc(st.me.display_name)}"></div>
-      <div class="field"><label for="obCountry">Country</label><select id="obCountry" required>${countryOptions(st.me.country)}</select></div>
+      <div class="field"><label for="obCountry">Country</label><select id="obCountry" required data-change="obCountry">${countryOptions(st.me.country)}</select></div>
       <div class="field"><label for="obTz">Your time zone (your day resets at midnight here)</label>
-        <select id="obTz">${opts.map(z => `<option ${z === tz ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div>
+        <select id="obTz">${tzOptions(tz, st.me.country)}</select>
+        <span class="small muted">We picked the time zone of this device. Change it if it's wrong.</span></div>
       <button class="btn primary big" type="submit">Start learning</button>
     </form></section>`;
 }
@@ -878,9 +929,8 @@ function weekDots(){
   return `<div class="week" aria-label="Last 7 days">${h}</div>`;
 }
 function tzSelect(){
-  const opts = Array.from(new Set([st.me.timezone, detectTz(), ...TZ_OPTIONS]));
   return `<div class="field"><label for="tzSel">Your time zone · 내 시간대</label>
-    <select id="tzSel" data-change="tz">${opts.map(z => `<option ${z === st.me.timezone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div>
+    <select id="tzSel" data-change="tz">${tzOptions(st.me.timezone, st.me.country)}</select></div>
     <p class="small muted">Your time <b data-clock="local">${localTime(st.me.timezone)}</b> · Seoul <b data-clock="seoul">${localTime('Asia/Seoul')}</b></p>`;
 }
 function sHome(){
@@ -973,14 +1023,14 @@ function diaryCard(d){
     body = d.corrections.slice().sort((a, b) => a.id - b.id).map(c => `<div class="corr ${c.role}"><div class="row"><b class="small">${esc(c.author ? c.author.display_name : '')}</b>${
       c.role === 'teacher' ? '<span class="chip teacher">Teacher</span>' : c.role === 'helper' ? '<span class="chip accent">Helper</span>' : '<span class="chip">Learner</span>'}</div>
       <p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}</div>`).join('') || '<p class="small muted">The teacher will correct it soon.</p>';
-    if(!mine && isAdmin()){                        // only the teacher corrects (enforced by 010_teacher_only_corrections.sql)
+    if(!mine && canCorrect()){                     // only the teacher and the helpers the teacher picked
       const tid = 'sug-' + d.id;
       body += ui.suggestFor === d.id
         ? `<div class="field"><label for="${tid}">Your corrected version</label><textarea id="${tid}" class="ko-input" rows="3">${esc(d.body)}</textarea></div>
            ${Hangul.panel(tid)}
            <div class="field"><label for="sugn-${d.id}">Short note (optional)</label><input type="text" id="sugn-${d.id}" maxlength="500" placeholder="Why did you change it?"></div>
            <div class="row"><button class="btn primary small" data-act="sendSuggest" data-v="${d.id}">Send correction</button><button class="btn small" data-act="cancelSuggest">Cancel</button></div>`
-        : `<button class="btn small" data-act="suggest" data-v="${d.id}">Correct as the teacher</button>`;
+        : `<button class="btn small" data-act="suggest" data-v="${d.id}">${isAdmin() ? 'Correct as the teacher' : 'Correct this diary'}</button>`;
     }
   }
   return `<article class="diary">
@@ -1011,9 +1061,10 @@ function sDiary(){
   const mineToday = st.diaries.find(d => d.author_id === st.me.id && d.local_date === t);
   let list = st.diaries;
   if(ui.feedTab === 'all') list = withSamples(list);
-  if(ui.feedTab === 'pending') ui.feedTab = 'all';   // the old 'Needs correction' tab: only the teacher corrects now
+  if(ui.feedTab === 'pending' && !canCorrect()) ui.feedTab = 'all';   // 'Needs correction' is only for the teacher and helpers
+  if(ui.feedTab === 'pending') list = list.filter(d => !d.corrections.length && d.author_id !== st.me.id);
   if(ui.feedTab === 'mine') list = list.filter(d => d.author_id === st.me.id);
-  const promptOpts = Array.from(new Set([p, ...st.prompts.map(x => x.ko), '자유 주제 (free topic)']));
+  const promptOpts = Array.from(new Set([p, ...activePrompts(st.prompts).map(x => x.ko)]));
   return `
   <h1>Korean diary <span class="ko-sub">한국어 일기</span></h1>
   ${mineToday ? `<section class="card done-card">
@@ -1021,7 +1072,7 @@ function sDiary(){
     ${mineToday.prompt ? `<span class="small muted">주제: ${esc(mineToday.prompt)}</span>` : ''}
     <p class="text" style="font-size:17px">${esc(mineToday.body)}</p>
     <p class="small">You can post one diary a day. Your next diary opens in <b data-clock="next">${fmtDur(msToMidnight(st.me.timezone))}</b> (midnight in ${esc(st.me.timezone)}).</p>
-    <div class="row"><button class="btn primary" data-act="feed" data-v="all">Read other learners' diaries</button></div>
+    <div class="row">${canCorrect() ? `<button class="btn primary" data-act="feed" data-v="pending">Correct someone else's diary</button>` : `<button class="btn primary" data-act="feed" data-v="all">Read other learners' diaries</button>`}</div>
   </section>` : !isMember() && freeLeft() <= 0 ? paywallCard() : `<section class="card">
     <div class="row between"><span class="eyebrow">Write · 쓰기</span>${!isMember()
       ? `<span class="chip streak">Free diary ${st.plan.used + 1} of ${st.plan.free_limit}</span>`
@@ -1029,13 +1080,14 @@ function sDiary(){
     <div class="field"><label for="dPrompt">Topic · 주제</label><select id="dPrompt">${promptOpts.map(x => `<option ${x === p ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
     ${todayWriting() ? `<p class="wx-hint">Try today's expression: <b>${esc(todayWriting().pattern)}</b> <span class="muted">(${esc(todayWriting().meaning)})</span></p>` : ''}
     ${exampleBox('dText')}
-    <div class="field"><label for="dText">Write 2-5 sentences in Korean. Mistakes are welcome.</label>
-      <textarea id="dText" class="genkoji ko-input" maxlength="2000" placeholder="오늘은..."></textarea></div>
+    <div class="field"><label for="dText">Write about your day in Korean: what you did and how you felt. 3–6 sentences. Mistakes are welcome.</label>
+      <textarea id="dText" class="genkoji ko-input" maxlength="2000" placeholder="오늘은 ... 그래서 기분이 ..."></textarea></div>
+    ${diaryGuide('dText')}
     ${Hangul.panel('dText')}
-    <div class="row"><button class="btn primary" data-act="postDiary">Post today's diary</button><span class="small muted">You can post once a day. The teacher corrects every diary.</span></div>
+    <div class="row"><button class="btn primary" data-act="postDiary">Post today's diary</button><span class="small muted">You can post once a day. The teacher (or a helper the teacher picked) corrects it.</span></div>
   </section>`}
   <div class="row" aria-label="Diary feed">
-    ${[['all','Latest'],['mine','My diaries']].map(([k, l]) => `<button class="btn small ${ui.feedTab === k ? 'primary' : ''}" data-act="feed" data-v="${k}">${l}</button>`).join('')}
+    ${[['all','Latest'], ...(canCorrect() ? [['pending','Needs correction']] : []), ['mine','My diaries']].map(([k, l]) => `<button class="btn small ${ui.feedTab === k ? 'primary' : ''}" data-act="feed" data-v="${k}">${l}</button>`).join('')}
     <button class="btn small" data-act="reload">Refresh</button>
   </div>
   <div class="stack">${list.map(diaryCard).join('') || '<p class="muted">Nothing here yet.</p>'}</div>`;
@@ -1552,6 +1604,9 @@ function aContent(){
   </section>
   <div class="grid2">
     <section class="card"><h2>일기 주제 <span class="ko-sub">매일 순서대로 돌아가요</span></h2>
+      <p class="small muted">좋은 주제는 "무엇을 했는지 + 기분이 어땠는지"를 쓰게 만들어요. 물건 소개(편의점에서 산 것, K-뷰티 제품)는 일기보다 리뷰가 되기 쉬워요.</p>
+      ${usingStarterPrompts(st.prompts) ? `<div class="alert warn"><span>지금 DB에는 ${st.prompts.length ? '처음 넣은 기본 주제만 있어서' : '주제가 없어서'} 학생에게는 <b>추천 일기 주제 ${DIARY_PROMPTS.length}개</b>(오늘 가장 기억에 남는 순간, 오늘 나를 웃게 한 일 …)가 보이고 있어요. DB에 저장하면 여기서 고치거나 지울 수 있어요.</span>
+        <button class="btn primary small" data-act="seedPrompts">추천 주제 ${DIARY_PROMPTS.length}개로 바꾸기</button></div>` : ''}
       ${st.prompts.map(p => `<div class="expr"><div><b>${esc(p.ko)}</b><p class="small muted">${esc(p.en)}</p></div><button class="btn small danger" data-act="delPrompt" data-v="${p.id}">삭제</button></div>`).join('')}
       <div class="field"><label for="npKo">새 주제 (한국어)</label><input type="text" id="npKo" maxlength="120" placeholder="예: 오늘 먹은 점심"></div>
       <div class="field"><label for="npEn">영어 설명</label><input type="text" id="npEn" maxlength="200" placeholder="e.g. What you ate for lunch"></div>
@@ -1615,7 +1670,7 @@ function aReview(){
 function aMembers(){
   const roleKo = {student:'학생', helper:'첨삭 도우미', admin:'관리자'};
   return `<h1>회원 관리 <span class="ko-sub">${st.admin.members.length}명</span></h1>
-  <section class="card"><p class="small muted">첨삭은 이제 <b>선생님(관리자)만</b> 할 수 있어요. "첨삭 도우미" 역할은 남아 있지만 첨삭 권한은 없어요. 관리자 지정은 README의 SQL로 해요.</p>
+  <section class="card"><p class="small muted">첨삭은 <b>선생님(관리자)과 여기서 "첨삭 도우미"로 지정한 회원만</b> 할 수 있어요. 일반 학생은 첨삭할 수 없어요. 도우미의 첨삭에는 "Helper" 배지가 붙어요. 관리자 지정은 README의 SQL로 해요.</p>
   <div class="tablewrap"><table><thead><tr><th>이름</th><th>국가</th><th>가입일</th><th>역할</th></tr></thead><tbody>
   ${st.admin.members.map(m => `<tr><td>${esc(m.display_name)}</td><td>${esc(m.country)}</td><td class="num">${esc(m.created_at.slice(0, 10))}</td>
     <td>${m.role === 'admin' ? '<span class="chip teacher">관리자</span>' : `<select id="role-${m.id}" data-change="memberRole" data-id="${m.id}" aria-label="${esc(m.display_name)} 역할">
@@ -1871,6 +1926,28 @@ const actions = {
     else toast(was ? 'Posted. Corrections will show up in your notifications.' : `Posted. Streak +1. You're on ${streak()} days.`);
   },
   feed(v){ ui.feedTab = v; },
+  // diary guide: put a starter or a feeling word where the cursor is
+  dgInsert(v, b){
+    const el = document.getElementById(b.dataset.target || 'dText'); if(!el) return 'noRender';
+    const at = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? at;
+    let before = el.value.slice(0, at);
+    const starter = DIARY_STEPS.some(s => s[2].includes(v));          // a sentence starter begins a new sentence
+    // "…기뻤어요" + "왜냐하면" → "…기뻤어요. 왜냐하면": close the last sentence first
+    if(starter && /[요다]\s*$/.test(before)) before = before.replace(/\s*$/, '') + '.';
+    const sep = !before || /\s$/.test(before) ? '' : starter && !/[.!?]$/.test(before) ? '. ' : ' ';
+    el.value = before + sep + v + el.value.slice(end);
+    const pos = (before + sep + v).length; el.selectionStart = el.selectionEnd = pos;
+    if(window.matchMedia && matchMedia('(pointer:fine)').matches) el.focus();
+    el.dispatchEvent(new Event('input', { bubbles:true }));
+    return 'noRender';
+  },
+  guideToggle(){ ui.guideClosed = !ui.guideClosed; return 'noRender'; },   // <details> opens and closes itself
+  async seedPrompts(v, b){
+    if(b.dataset.confirm !== '1'){ b.dataset.confirm = '1'; b.textContent = '한 번 더 누르면 지금 주제를 지우고 바꿔요'; return 'noRender'; }
+    await q(sb.from('prompts').delete().gt('id', 0));
+    await q(sb.from('prompts').insert(DIARY_PROMPTS.map((p, i) => ({ ko:p.ko, en:p.en, sort:i + 1 }))));
+    await refresh('content'); toast(`일기 주제 ${DIARY_PROMPTS.length}개로 바꿨어요.`);
+  },
   peekDiary(v){ ui.studentView = 'diary'; ui.feedTab = 'all'; ui.openDiary = /^sample-/.test(v) ? v : +v; render();
     setTimeout(() => document.querySelector(`[data-act="toggleDiary"][data-v="${v}"]`)?.closest('.diary')?.scrollIntoView({ behavior:'smooth', block:'center' }), 50);
     return 'noRender'; },
@@ -2043,7 +2120,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const fn = actions[b.dataset.act]; if(!fn) return;
-  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels'].includes(b.dataset.act);
+  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle'].includes(b.dataset.act);
   if(ui.busy && !sync) return;
   syncDraft();
   if(!sync){ ui.busy = true; document.body.style.cursor = 'progress'; }
@@ -2061,6 +2138,9 @@ document.addEventListener('change', async e => {
   try{
     if(k === 'qwerty'){ Hangul.state.qwerty = el.checked; document.querySelectorAll('[data-change="qwerty"]').forEach(x => x.checked = el.checked);
       toast(el.checked ? 'Your keyboard now types Korean in the writing box (r = ㄱ, k = ㅏ).' : 'Your keyboard types normally again.'); return; }
+    if(k === 'obCountry'){   // onboarding: put the chosen country's time zones at the top (keep the one already picked)
+      const tzEl = document.getElementById('obTz'); if(tzEl){ const keep = tzEl.value; tzEl.innerHTML = tzOptions(keep, el.value); tzEl.value = keep; }
+      return; }
     if(k === 'tz'){
       st.me = await q(sb.from('profiles').update({ timezone:el.value }).eq('id', st.me.id).select().single());
       ui.pick = null; ui.said = false; await refresh('mine'); render(); toast(`Your day now follows ${st.me.timezone}.`); return; }

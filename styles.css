@@ -244,6 +244,19 @@ ins.pop{animation-delay:.25s}
 .peek{display:grid;gap:6px;align-content:start;text-align:left;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;min-width:0}
 .peek:hover{border-color:var(--crema);background:var(--crema-soft)}
 @media (max-width:760px){.peek-list{grid-template-columns:1fr}}
+/* diary guide: questions that lead to a real diary + feeling words */
+.dguide{background:var(--crema-soft);border-radius:14px;padding:12px 14px}
+.dguide summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--crema-ink)}
+.dg-steps{margin:10px 0 0;padding-left:22px;display:grid;gap:8px}
+.dg-steps li::marker{color:var(--crema-ink);font-weight:700}
+.dg-steps li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.dg-q{min-width:180px}
+.dg-starts{display:flex;flex-wrap:wrap;gap:6px}
+.dg-feel{margin-top:12px;display:grid;gap:6px}
+.dg-feel-list{display:flex;flex-wrap:wrap;gap:6px}
+.feel{display:inline-grid;justify-items:center;line-height:1.15;font:inherit;font-size:14px;font-weight:500;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px 10px;cursor:pointer;color:var(--ink)}
+.feel small{font-size:10px;color:var(--muted);font-weight:400}
+.feel:hover{border-color:var(--crema);background:#FFF8EC}
 .sample-chip{margin-left:6px;background:var(--sunk);color:var(--muted);font-size:11px;padding:1px 8px}
 /* landing demos: longer diaries, cut after a few lines with "…" */
 .lp-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;white-space:normal;line-height:1.6}
