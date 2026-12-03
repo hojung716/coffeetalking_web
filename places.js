@@ -78,7 +78,22 @@
     ['United States', 'Denver (Mountain)', 'America/Denver'], ['United States', 'Phoenix (Arizona)', 'America/Phoenix'], ['United States', 'Los Angeles · Seattle (Pacific)', 'America/Los_Angeles'],
     ['United States', 'Anchorage (Alaska)', 'America/Anchorage'], ['United States', 'Honolulu (Hawaii)', 'Pacific/Honolulu'],
     ['Uruguay', 'Montevideo', 'America/Montevideo'], ['Uzbekistan', 'Tashkent', 'Asia/Tashkent'], ['Venezuela', 'Caracas', 'America/Caracas'], ['Vietnam', 'Hanoi · Ho Chi Minh City', 'Asia/Ho_Chi_Minh'],
-    ['Yemen', 'Sanaa · Aden', 'Asia/Aden'], ['Zambia', 'Lusaka', 'Africa/Lusaka'], ['Zimbabwe', 'Harare', 'Africa/Harare']
+    ['Yemen', 'Sanaa · Aden', 'Asia/Aden'], ['Zambia', 'Lusaka', 'Africa/Lusaka'], ['Zimbabwe', 'Harare', 'Africa/Harare'],
+    // smaller countries, so every country in COUNTRIES_ALL can be picked
+    ['Antigua & Barbuda', 'St. John’s', 'America/Antigua'], ['Benin', 'Porto-Novo · Cotonou', 'Africa/Porto-Novo'], ['Burkina Faso', 'Ouagadougou', 'Africa/Ouagadougou'],
+    ['Burundi', 'Gitega · Bujumbura', 'Africa/Bujumbura'], ['Cape Verde', 'Praia', 'Atlantic/Cape_Verde'], ['Central African Republic', 'Bangui', 'Africa/Bangui'],
+    ['Chad', 'N’Djamena', 'Africa/Ndjamena'], ['Comoros', 'Moroni', 'Indian/Comoro'], ['Congo - Brazzaville', 'Brazzaville', 'Africa/Brazzaville'],
+    ['Congo - Kinshasa', 'Kinshasa', 'Africa/Kinshasa'], ['Congo - Kinshasa', 'Lubumbashi', 'Africa/Lubumbashi'], ['Djibouti', 'Djibouti', 'Africa/Djibouti'],
+    ['Dominica', 'Roseau', 'America/Dominica'], ['Equatorial Guinea', 'Malabo', 'Africa/Malabo'], ['Eritrea', 'Asmara', 'Africa/Asmara'], ['Eswatini', 'Mbabane', 'Africa/Mbabane'],
+    ['Gabon', 'Libreville', 'Africa/Libreville'], ['Gambia', 'Banjul', 'Africa/Banjul'], ['Grenada', 'St. George’s', 'America/Grenada'], ['Guinea', 'Conakry', 'Africa/Conakry'],
+    ['Guinea-Bissau', 'Bissau', 'Africa/Bissau'], ['Kiribati', 'Tarawa', 'Pacific/Tarawa'], ['Kosovo', 'Pristina', 'Europe/Belgrade'], ['Lesotho', 'Maseru', 'Africa/Maseru'],
+    ['Liberia', 'Monrovia', 'Africa/Monrovia'], ['Liechtenstein', 'Vaduz', 'Europe/Vaduz'], ['Malawi', 'Lilongwe · Blantyre', 'Africa/Blantyre'], ['Mali', 'Bamako', 'Africa/Bamako'],
+    ['Marshall Islands', 'Majuro', 'Pacific/Majuro'], ['Mauritania', 'Nouakchott', 'Africa/Nouakchott'], ['Micronesia', 'Pohnpei', 'Pacific/Pohnpei'], ['Monaco', 'Monaco', 'Europe/Monaco'],
+    ['Nauru', 'Yaren', 'Pacific/Nauru'], ['Niger', 'Niamey', 'Africa/Niamey'], ['Palau', 'Ngerulmud', 'Pacific/Palau'], ['San Marino', 'San Marino', 'Europe/San_Marino'],
+    ['São Tomé & Príncipe', 'São Tomé', 'Africa/Sao_Tome'], ['Seychelles', 'Victoria', 'Indian/Mahe'], ['Sierra Leone', 'Freetown', 'Africa/Freetown'],
+    ['Solomon Islands', 'Honiara', 'Pacific/Guadalcanal'], ['Somalia', 'Mogadishu', 'Africa/Mogadishu'], ['South Sudan', 'Juba', 'Africa/Juba'],
+    ['St. Kitts & Nevis', 'Basseterre', 'America/St_Kitts'], ['St. Lucia', 'Castries', 'America/St_Lucia'], ['St. Vincent & Grenadines', 'Kingstown', 'America/St_Vincent'],
+    ['Togo', 'Lomé', 'Africa/Lome'], ['Tuvalu', 'Funafuti', 'Pacific/Funafuti'], ['Vanuatu', 'Port Vila', 'Pacific/Efate'], ['Vatican City', 'Vatican City', 'Europe/Vatican']
   ];
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -120,5 +135,38 @@
     return out;
   }
 
-  window.Places = { COUNTRIES_ALL, TIME_ZONES, countryOptions, tzOptions };
+  /* One <select> for both: "United States · New York (UTC-5)". value = "country|time zone".
+     top: the countries with the most learners, shown first. cur: current country and time zone. */
+  function placeOptions(curCountry, curTz, top) {
+    top = top || [];
+    const count = {}; TIME_ZONES.forEach(z => { count[z[0]] = (count[z[0]] || 0) + 1; });
+    const lab = ([c, city, tz]) => `${c}${count[c] > 1 ? ` · ${city}` : ''}${offset(tz) ? ` (${offset(tz)})` : ''}`;
+    const val = z => `${z[0]}|${z[2]}`;
+    // what to select: the exact pair, else the first place in that time zone (your own country first), else "Other"
+    let sel = curCountry && curTz ? `${curCountry}|${curTz}` : '';
+    const exact = TIME_ZONES.some(z => val(z) === sel);
+    let extra = '';
+    if (!exact && curTz) {
+      const rank = c => c === curCountry ? -1 : top.includes(c) ? top.indexOf(c) : 999;
+      const sameTz = TIME_ZONES.filter(z => z[2] === curTz).sort((a, b) => rank(a[0]) - rank(b[0]));
+      if (curCountry && curCountry !== 'Other' && !sameTz.some(z => z[0] === curCountry)) {
+        sel = `${curCountry}|${curTz}`;                              // a pair we don't list: keep it as it is
+        extra = opt(sel, `${curCountry} · ${curTz.replace(/_/g, ' ')}${offset(curTz) ? ` (${offset(curTz)})` : ''}`, sel);
+      } else sel = sameTz.length ? val(sameTz[0]) : `Other|${curTz}`;
+    }
+    const byTop = TIME_ZONES.filter(z => top.includes(z[0])).sort((a, b) => top.indexOf(a[0]) - top.indexOf(b[0]));
+    const rest = TIME_ZONES.filter(z => !top.includes(z[0])).sort((a, b) => a[0].localeCompare(b[0]));
+    const listed = new Set(TIME_ZONES.map(z => z[2]));
+    let others = [];
+    try { others = (Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []).filter(z => !listed.has(z)); } catch (e) {}
+    if (curTz && !listed.has(curTz) && !others.includes(curTz)) others.unshift(curTz);
+    if (!others.includes('UTC')) others.unshift('UTC');
+    return `<option value="" ${sel ? '' : 'selected'} disabled>Choose where you live</option>${extra}` +
+      `<optgroup label="Most Korean learners">${byTop.map(z => opt(val(z), lab(z), sel)).join('')}</optgroup>` +
+      `<optgroup label="All countries (A–Z)">${rest.map(z => opt(val(z), lab(z), sel)).join('')}</optgroup>` +
+      `<optgroup label="Not listed: choose a time zone">${others.map(z => opt(`Other|${z}`, `Other · ${z.replace(/_/g, ' ')}${offset(z) ? ` (${offset(z)})` : ''}`, sel)).join('')}</optgroup>`;
+  }
+  const parsePlace = v => { const i = String(v || '').indexOf('|'); return i < 0 ? null : { country: v.slice(0, i), timezone: v.slice(i + 1) }; };
+
+  window.Places = { COUNTRIES_ALL, TIME_ZONES, countryOptions, tzOptions, placeOptions, parsePlace };
 })();

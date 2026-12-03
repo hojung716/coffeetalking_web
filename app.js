@@ -144,6 +144,10 @@ function countryOptions(cur){
   const list = [...COUNTRIES, ...COUNTRY_EXTRA]; if(cur && !list.includes(cur)) list.unshift(cur);
   return `<option value="" ${cur ? '' : 'selected'} disabled>Choose your country</option>` + list.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
 }
+// One <select> for country + time zone: "United States · New York (UTC-5)". Its value is "country|time zone".
+function placeSelect(id, change, country, tz){
+  return `<select id="${id}" ${change ? `data-change="${change}"` : ''} required>${Places.placeOptions(country, tz, [...COUNTRIES, 'South Korea'])}</select>`;
+}
 // Time zone <select>: grouped by country ("United States · New York"), the learner's own country first.
 function tzOptions(cur, country){
   if(window.Places) return Places.tzOptions(cur, country);
@@ -249,6 +253,8 @@ const DIARY_PROMPTS = [
 ];
 // The first starter topics (shopping, K-beauty …) read like product reviews, not diaries: replace them with DIARY_PROMPTS.
 const OLD_PROMPTS = new Set(['오늘 편의점에서 산 것', '내가 제일 좋아하는 K-뷰티 제품', '이번 주말에 한 일', '요즘 빠진 한국 음식', '한국에 가면 제일 먼저 하고 싶은 것']);
+// The English line for a topic (from the admin's list, or the built-in one).
+function promptEn(ko){ const hit = [...(st.prompts || []), ...DIARY_PROMPTS].find(x => x.ko === ko); return hit ? hit.en : ''; }
 function usingStarterPrompts(list){ return !list || !list.length || list.every(p => OLD_PROMPTS.has(p.ko)); }
 function activePrompts(list){ return usingStarterPrompts(list) ? DIARY_PROMPTS : list; }
 /* The diary guide under the writing box: questions that lead to a real diary, with starters and feeling words to tap in. */
@@ -470,7 +476,7 @@ async function refresh(...parts){
 async function boot(){
   // A browser can keep an old tree.js / farm.js in its cache right after an update. Then the pieces don't fit together,
   // so ask for a refresh instead of showing a broken page.
-  if(!window.CoffeeTree || !CoffeeTree.trees || !CoffeeTree.MILESTONE_BEANS || !window.CoffeeFarm){
+  if(!window.CoffeeTree || !CoffeeTree.trees || !CoffeeTree.MILESTONE_BEANS || !window.CoffeeFarm || !window.Places || !Places.placeOptions){
     appColumn().innerHTML = `<section class="card setup"><h1>coffeetalking was just updated ☕</h1>
       <p>Please refresh the page to load the new version: press <b>Ctrl + Shift + R</b> (Mac: <b>Cmd + Shift + R</b>), or pull down to refresh on your phone.</p>
       <div><button class="btn primary" type="button" onclick="location.reload()">Refresh</button></div></section>`;
@@ -888,10 +894,9 @@ function renderOnboarding(){
     <h1 class="hero">Tell us a little about you</h1>
     <form id="onboardForm" class="stack">
       <div class="field"><label for="obName">Display name</label><input type="text" id="obName" maxlength="30" required value="${esc(st.me.display_name)}"></div>
-      <div class="field"><label for="obCountry">Country</label><select id="obCountry" required data-change="obCountry">${countryOptions(st.me.country)}</select></div>
-      <div class="field"><label for="obTz">Your time zone (your day resets at midnight here)</label>
-        <select id="obTz">${tzOptions(tz, st.me.country)}</select>
-        <span class="small muted">We picked the time zone of this device. Change it if it's wrong.</span></div>
+      <div class="field"><label for="obPlace">Where do you live? · 사는 곳</label>
+        ${placeSelect('obPlace', '', st.me.country, tz)}
+        <span class="small muted">This sets your country and your time zone (your day resets at midnight there). We picked it from this device. Change it if it's wrong.</span></div>
       <button class="btn primary big" type="submit">Start learning</button>
     </form></section>`;
 }
@@ -929,8 +934,8 @@ function weekDots(){
   return `<div class="week" aria-label="Last 7 days">${h}</div>`;
 }
 function tzSelect(){
-  return `<div class="field"><label for="tzSel">Your time zone · 내 시간대</label>
-    <select id="tzSel" data-change="tz">${tzOptions(st.me.timezone, st.me.country)}</select></div>
+  return `<div class="field"><label for="tzSel">Where you live · 사는 곳</label>
+    ${placeSelect('tzSel', 'place', st.me.country, st.me.timezone)}</div>
     <p class="small muted">Your time <b data-clock="local">${localTime(st.me.timezone)}</b> · Seoul <b data-clock="seoul">${localTime('Asia/Seoul')}</b></p>`;
 }
 function sHome(){
@@ -1077,12 +1082,17 @@ function sDiary(){
     <div class="row between"><span class="eyebrow">Write · 쓰기</span>${!isMember()
       ? `<span class="chip streak">Free diary ${st.plan.used + 1} of ${st.plan.free_limit}</span>`
       : '<span class="chip streak">One diary a day · counts for your streak</span>'}</div>
-    <div class="field"><label for="dPrompt">Topic · 주제</label><select id="dPrompt">${promptOpts.map(x => `<option ${x === p ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div class="dtopic">
+      <span class="eyebrow">Today's topic · 오늘의 주제</span>
+      <p class="dtopic-ko" id="dTopicKo">${esc(p)}</p>
+      <p class="dtopic-en" id="dTopicEn">${esc(promptEn(p))}</p>
+      <div class="dtopic-change"><label class="small muted" for="dPrompt">Change topic</label>
+        <select id="dPrompt" data-change="dPrompt">${promptOpts.map(x => `<option value="${esc(x)}" ${x === p ? 'selected' : ''}>${esc(x)}${promptEn(x) ? ` — ${esc(promptEn(x))}` : ''}</option>`).join('')}</select></div>
+    </div>
     ${todayWriting() ? `<p class="wx-hint">Try today's expression: <b>${esc(todayWriting().pattern)}</b> <span class="muted">(${esc(todayWriting().meaning)})</span></p>` : ''}
-    ${exampleBox('dText')}
+    ${diaryGuide('dText')}
     <div class="field"><label for="dText">Write about your day in Korean: what you did and how you felt. 3–6 sentences. Mistakes are welcome.</label>
       <textarea id="dText" class="genkoji ko-input" maxlength="2000" placeholder="오늘은 ... 그래서 기분이 ..."></textarea></div>
-    ${diaryGuide('dText')}
     ${Hangul.panel('dText')}
     <div class="row"><button class="btn primary" data-act="postDiary">Post today's diary</button><span class="small muted">You can post once a day. The teacher (or a helper the teacher picked) corrects it.</span></div>
   </section>`}
@@ -1499,7 +1509,7 @@ function sMe(){
   </div>
   <section class="card"><h2>Profile</h2>
     <div class="grid2"><div class="field"><label for="pfName">Display name</label><input type="text" id="pfName" maxlength="30" value="${esc(st.me.display_name)}"></div>
-    <div class="field"><label for="pfCountry">Country</label><select id="pfCountry">${countryOptions(st.me.country)}</select></div></div>
+    <div class="field"><label for="pfPlace">Where you live · 사는 곳</label>${placeSelect('pfPlace', '', st.me.country, st.me.timezone)}</div></div>
     <div><button class="btn small" data-act="saveProfile">Save profile</button></div></section>
   <section class="card"><h2>My diaries <span class="ko-sub">최근 ${mine.length}개</span></h2>
     <div class="stack">${mine.map(diaryCard).join('') || '<p class="small muted">You have not written a diary yet.</p>'}</div></section>`;
@@ -1986,8 +1996,10 @@ const actions = {
   async readAll(){ await q(sb.from('notifications').update({ read:true }).eq('user_id', st.me.id).eq('read', false)); await refresh('mine'); },
   async saveProfile(){
     const name = document.getElementById('pfName').value.trim(); if(!name) return toast('Enter a display name.');
-    st.me = await q(sb.from('profiles').update({ display_name:name, country:document.getElementById('pfCountry').value }).eq('id', st.me.id).select().single());
-    await refresh('feed'); toast('Profile saved.');
+    const place = Places.parsePlace(document.getElementById('pfPlace').value); if(!place) return toast('Choose where you live.');
+    const tzChanged = place.timezone !== st.me.timezone;
+    st.me = await q(sb.from('profiles').update({ display_name:name, country:place.country, timezone:place.timezone }).eq('id', st.me.id).select().single());
+    await refresh(...(tzChanged ? ['feed', 'mine'] : ['feed'])); toast('Profile saved.');
   },
   // admin: diaries
   reviewOne(v){ ui.adminDiary = +v; ui.adminView = 'review'; window.scrollTo(0, 0); },
@@ -2138,12 +2150,15 @@ document.addEventListener('change', async e => {
   try{
     if(k === 'qwerty'){ Hangul.state.qwerty = el.checked; document.querySelectorAll('[data-change="qwerty"]').forEach(x => x.checked = el.checked);
       toast(el.checked ? 'Your keyboard now types Korean in the writing box (r = ㄱ, k = ㅏ).' : 'Your keyboard types normally again.'); return; }
-    if(k === 'obCountry'){   // onboarding: put the chosen country's time zones at the top (keep the one already picked)
-      const tzEl = document.getElementById('obTz'); if(tzEl){ const keep = tzEl.value; tzEl.innerHTML = tzOptions(keep, el.value); tzEl.value = keep; }
+    if(k === 'dPrompt'){   // diary topic changed: update the big Korean line and its English, keep what was typed
+      ui.diaryPrompt = el.value;
+      const ko = document.getElementById('dTopicKo'), en = document.getElementById('dTopicEn');
+      if(ko) ko.textContent = el.value; if(en) en.textContent = promptEn(el.value);
       return; }
-    if(k === 'tz'){
-      st.me = await q(sb.from('profiles').update({ timezone:el.value }).eq('id', st.me.id).select().single());
-      ui.pick = null; ui.said = false; await refresh('mine'); render(); toast(`Your day now follows ${st.me.timezone}.`); return; }
+    if(k === 'place'){   // Home: country + time zone in one go
+      const place = Places.parsePlace(el.value); if(!place) return;
+      st.me = await q(sb.from('profiles').update({ country:place.country, timezone:place.timezone }).eq('id', st.me.id).select().single());
+      ui.pick = null; ui.said = false; await refresh('mine'); render(); toast(`Saved. Your day now resets at midnight in ${el.selectedOptions[0] ? el.selectedOptions[0].textContent : place.timezone}.`); return; }
     if(k === 'cal'){
       if(el.value) await q(sb.from('sentence_calendar').upsert({ day:el.dataset.d, expression_id:+el.value }));
       else await q(sb.from('sentence_calendar').delete().eq('day', el.dataset.d));
@@ -2158,10 +2173,10 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   try{
     if(e.target.id === 'onboardForm'){
-      const name = document.getElementById('obName').value.trim(), country = document.getElementById('obCountry').value;
+      const name = document.getElementById('obName').value.trim(), place = Places.parsePlace(document.getElementById('obPlace').value);
       if(!name) return toast('Enter a display name.');
-      if(!country) return toast('Choose your country.');
-      st.me = await q(sb.from('profiles').update({ display_name:name, country, timezone:document.getElementById('obTz').value, onboarded:true })
+      if(!place) return toast('Choose where you live.');
+      st.me = await q(sb.from('profiles').update({ display_name:name, country:place.country, timezone:place.timezone, onboarded:true })
         .eq('id', st.me.id).select().single());
       await start();
     }
