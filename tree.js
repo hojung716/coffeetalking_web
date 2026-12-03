@@ -8,6 +8,9 @@
 (function () {
   'use strict';
   const MAX = 100, REST_EVERY = 7;
+  // Coffee beans along the way, the first time a season reaches these leaves (× the trees growing that season).
+  // Same numbers as farm_beans_earned in supabase/009_farm.sql.
+  const MILESTONE_BEANS = { 7: 1, 14: 1, 30: 2, 50: 3, 75: 3 };
   const STAGES = [
     { min: 0,   name: 'Coffee bean',        ko: '커피콩' },
     { min: 1,   name: 'Sprout',             ko: '새싹' },
@@ -35,14 +38,19 @@
   // dates: 'YYYY-MM-DD' of each diary (learner's local date); today: learner's local date.
   function simulate(dates, today) {
     const set = new Set(dates), sorted = [...set].sort();
-    const out = { points: 0, season: 1, harvests: [], lostSinceLast: 0, totalLost: 0, lastRest: null,
+    const out = { points: 0, season: 1, harvests: [], milestones: [], lostSinceLast: 0, totalLost: 0, lastRest: null,
                   restAvailable: true, wroteToday: set.has(today), wroteYesterday: set.has(addD(today, -1)) };
     if (!sorted.length) return out;
-    let pts = 0, lastRest = null, lost = 0;
+    let pts = 0, lastRest = null, lost = 0, peak = 0;
     for (let d = sorted[0]; d <= today; d = addD(d, 1)) {
       if (set.has(d)) {
         pts++; lost = 0;
-        if (pts >= MAX) { out.harvests.push(d); pts = 0; }          // harvest, then a new season
+        if (pts > peak) {                                            // a new high this season: milestone beans (once per season)
+          peak = pts;
+          const m = MILESTONE_BEANS[pts];
+          if (m) out.milestones.push({ season: out.harvests.length + 1, at: pts, beans: m, date: d });
+        }
+        if (pts >= MAX) { out.harvests.push(d); pts = 0; peak = 0; }  // harvest, then a new season
       } else if (d < today) {                                        // a past day without a diary
         if (!lastRest || between(lastRest, d) >= REST_EVERY) lastRest = d;   // free rest day
         else if (pts > 0) { pts--; lost++; out.totalLost++; }               // drop a leaf
@@ -143,7 +151,11 @@
   const fallen = n => Array.from({ length: Math.min(6, n) }, (_, i) =>
     leaf(CX - 34 + i * 13 + rnd(i + 900) * 4, 191 + rnd(i + 950) * 3, -10 + rnd(i + 990) * 40 - 20, 9, i % 2 ? '#8C6A3B' : '#A07A41')).join('');
 
-  /* svg(points, { thirsty, fallen, prevPoints, wood, sway }) — prevPoints marks new pieces so they pop in. */
+  // Planted in the ground (the farm) instead of in a coffee cup.
+  const MOUND = `<ellipse cx="${CX}" cy="${G + 3}" rx="48" ry="10" fill="#6E4A31"/><ellipse cx="${CX}" cy="${G}" rx="38" ry="6" fill="#8A6040"/>`;
+
+  /* svg(points, { thirsty, fallen, prevPoints, wood, sway, ground, attrs })
+     prevPoints marks new pieces so they pop in. ground: plant it in soil, not in a cup. attrs: extra attributes for the <svg> tag. */
   function svg(p, o = {}) {
     const list = parts(p, o);
     const before = o.prevPoints != null ? new Set(parts(o.prevPoints, o).map(x => x.key)) : null;
@@ -155,9 +167,29 @@
     const glow = p >= MAX
       ? `<defs><radialGradient id="ctGlow"><stop offset="0" stop-color="#FFE7A8" stop-opacity=".9"/><stop offset="1" stop-color="#FFE7A8" stop-opacity="0"/></radialGradient></defs>` +
         `<circle class="ct-glow" cx="${CX}" cy="80" r="96" fill="url(#ctGlow)"/>` : '';
-    return `<svg class="ctree${o.sway ? ' sway' : ''}${o.thirsty ? ' thirsty' : ''}" viewBox="0 0 240 264" role="img" aria-label="Coffee tree, ${p} leaves">` +
-      `${glow}<g class="canopy">${body}</g>${POT}${o.fallen ? `<g class="fallen">${fallen(o.fallen)}</g>` : ''}</svg>`;
+    return `<svg class="ctree${o.sway ? ' sway' : ''}${o.thirsty ? ' thirsty' : ''}" viewBox="0 0 240 ${o.ground ? 214 : 264}" ${o.attrs || ''} role="img" aria-label="Coffee tree, ${p} leaves">` +
+      `${glow}${o.ground ? MOUND : ''}<g class="canopy">${body}</g>${o.ground ? '' : POT}${o.fallen ? `<g class="fallen">${fallen(o.fallen)}</g>` : ''}</svg>`;
   }
 
-  window.CoffeeTree = { svg, info, simulate, STAGES, MAX, REST_EVERY };
+  /* ---------- the farm grows with every harvest ----------
+     Each harvest gives seeds: season 1 grows 1 tree, season 2 grows 2, … up to MAX_TREES.
+     All trees grow together from the same diaries, so the same effort brings a bigger harvest.
+     Each tree gives BEANS_PER_TREE coffee beans at harvest; beans decorate the farm.
+     Same numbers as supabase/009_farm.sql. */
+  const MAX_TREES = 6, BEANS_PER_TREE = 10;
+  const trees = season => Math.max(1, Math.min(season, MAX_TREES));
+  const beansFor = harvestNo => BEANS_PER_TREE * trees(harvestNo);          // beans from the n-th harvest
+  const milestoneBeans = m => m.beans * trees(m.season);                     // beans from a growth milestone
+  const seasonBeans = season => beansFor(season) + Object.values(MILESTONE_BEANS).reduce((s, b) => s + b, 0) * trees(season);
+  // Everything earned so far: harvests + milestones. Takes a simulate() result (or just a harvest count).
+  const beansEarned = sim => {
+    if (typeof sim === 'number') { let s = 0; for (let k = 1; k <= sim; k++) s += beansFor(k); return s; }
+    let s = 0;
+    for (let k = 1; k <= (sim ? sim.harvests.length : 0); k++) s += beansFor(k);
+    for (const m of (sim && sim.milestones) || []) s += milestoneBeans(m);
+    return s;
+  };
+
+  window.CoffeeTree = { svg, info, simulate, STAGES, MAX, REST_EVERY, MAX_TREES, BEANS_PER_TREE, MILESTONE_BEANS,
+                        trees, beansFor, milestoneBeans, seasonBeans, beansEarned };
 })();

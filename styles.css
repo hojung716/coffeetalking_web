@@ -732,12 +732,109 @@ body.on-landing header.top .btn:not(.primary):hover{background:var(--dark-raise)
 @media (max-width:640px){.order-admin-grid{grid-template-columns:1fr}}
 /* landing: the harvest reward under the growth levels */
 .lp-reward{margin-top:44px;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:center;background:var(--dark-raise);border-radius:24px;padding:clamp(20px,3vw,32px);box-shadow:0 0 0 1px rgb(233 184 114 / .25)}
-.lp-reward-boxes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
-.lp-reward-boxes svg{width:100%;height:auto}
+.lp-reward-farm svg{display:block;width:100%;height:auto;border-radius:16px}
 .lp-reward-text{display:grid;gap:14px;justify-items:start}
 .lp-reward-text .lp-kicker{margin:0}
 .lp-reward-big{font-family:var(--display);font-size:clamp(22px,2.4vw,30px);line-height:1.3;color:var(--dark-ink)}
-@media (max-width:760px){.lp-reward{grid-template-columns:1fr}.lp-reward-boxes{grid-template-columns:repeat(3,minmax(0,1fr))}.lp-reward-boxes>div:nth-child(n+4){display:none}}
+.lp-reward-list{list-style:none;margin:0;padding:0;display:grid;gap:10px;color:var(--dark-muted);font-size:15px;line-height:1.5}
+.lp-reward-list b{color:var(--dark-ink)}
+@media (max-width:760px){.lp-reward{grid-template-columns:1fr}}
+
+/* =====================================================================
+   My coffee farm (farm.js) and the harvest diary book
+   ===================================================================== */
+.tree-row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));align-items:end;gap:2px}
+.farm-card{padding:0;overflow:hidden;gap:0}
+.farm-scene .farm-svg{display:block;width:100%;height:auto}
+.farm-bar{padding:14px 18px;border-top:1px solid var(--line)}
+.farm-beans{font-size:14px;padding:5px 12px}
+.farm-slot{cursor:pointer}
+.farm-slot circle{fill:rgb(255 255 255 / .55);stroke:var(--accent);stroke-width:2.5;stroke-dasharray:6 5}
+.farm-slot.has circle{fill:rgb(255 255 255 / .12)}
+.farm-slot path{stroke:var(--accent);stroke-width:3;stroke-linecap:round}
+.farm-slot.sel circle{fill:rgb(233 184 114 / .45);stroke:var(--crema-ink);stroke-dasharray:none;stroke-width:3.5}
+.farm-slot:hover circle{fill:rgb(233 184 114 / .35)}
+.farm-panel{padding:4px 18px 18px;display:grid;gap:12px}
+.farm-spots{display:flex;flex-wrap:wrap;gap:6px}
+.farm-spots .chip-btn[aria-pressed="true"]{background:var(--crema);color:var(--ink);border-style:solid}
+.farm-shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.farm-item-btn{display:grid;justify-items:center;gap:2px;padding:10px 8px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font:inherit;color:var(--ink);cursor:pointer;text-align:center}
+.farm-item-btn:hover:not(:disabled){border-color:var(--crema);background:var(--crema-soft)}
+.farm-item-btn:disabled{opacity:.45;cursor:not-allowed}
+.farm-icon{width:84px;height:78px}
+.farm-table{width:100%;border-collapse:collapse;font-size:14px}
+.farm-table th,.farm-table td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+.farm-table th{font-weight:500;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.farm-table tr.here td{background:var(--crema-soft);font-weight:700}
+.grow-actions{justify-content:center}
+.grow-beans{background:var(--crema-soft);color:var(--crema-ink);border-radius:999px;padding:8px 16px;justify-self:center;animation:leafpop .7s .9s cubic-bezier(.2,1.7,.4,1) both}
+.bean-hint{color:var(--crema-ink);font-weight:500;white-space:nowrap}
+.lv-bean{font-size:11px;font-weight:700;color:var(--crema-ink);background:var(--crema-soft);border-radius:999px;padding:1px 8px}
+.levels.dark .lv-bean{background:rgb(233 184 114 / .16);color:var(--crema)}
+.farm-scene{position:relative}
+.farm-time{position:absolute;top:10px;left:12px;font-size:12px;font-weight:500;background:rgb(255 255 255 / .72);color:var(--ink);border-radius:999px;padding:3px 10px;backdrop-filter:blur(4px)}
+@media (prefers-reduced-motion:no-preference){
+  .farm-cloud{animation:cloudDrift 40s ease-in-out infinite alternate}
+  .farm-cloud:nth-of-type(2n){animation-duration:55s;animation-direction:alternate-reverse}
+}
+@keyframes cloudDrift{from{translate:-24px 0}to{translate:24px 0}}
+/* harvest books on the shelf */
+.book-bag{border:0;font:inherit;color:var(--ink);cursor:pointer}
+.book-bag:hover .book-mini{transform:translateY(-3px) rotate(-2deg)}
+.book-mini{display:grid;align-content:space-between;width:66px;height:88px;padding:8px 7px;border-radius:4px 8px 8px 4px;background:linear-gradient(90deg,#4E2F1C 0 7px,#6B4226 7px);color:#FBEFD9;box-shadow:3px 4px 0 #E9D7BE,0 8px 14px -8px rgb(43 29 21 / .5);text-align:left;transition:transform .2s}
+.book-mini b{font-family:var(--display);font-weight:400;font-size:13px;line-height:1.15;padding-left:6px}
+.book-mini small{font-size:9px;padding-left:6px;color:var(--crema)}
+.book-mini.locked{background:var(--sunk);color:var(--muted);box-shadow:none;border:1.5px dashed var(--crema);place-content:center;justify-items:center;text-align:center}
+.book-mini.locked b,.book-mini.locked small{padding:0;color:var(--muted)}
+.book-locked{justify-items:center;text-align:center;padding:40px 20px}
+/* the book itself */
+.book-toolbar{display:grid;gap:8px;max-width:640px;width:100%;margin:0 auto}
+.book{display:grid;gap:24px;justify-items:center}
+.book-sheet{width:100%;max-width:640px;background:#fff;border-radius:6px;padding:clamp(28px,6vw,56px) clamp(22px,5vw,52px);box-shadow:0 1px 2px rgb(43 29 21 / .08),0 18px 40px -24px rgb(43 29 21 / .45);display:grid;gap:14px;align-content:start;line-height:1.7}
+.book-cover{min-height:min(860px,140vw);background:linear-gradient(160deg,#FBEFD9,#F3DDBB);text-align:center;justify-items:center;align-content:center;gap:10px}
+.book-season{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--crema-ink)}
+.book-tree{width:min(260px,60%)}
+.book-title{font-family:var(--display);font-weight:400;font-size:clamp(34px,7vw,52px);line-height:1.1;color:var(--ink)}
+.book-sub{font-size:18px;color:var(--accent)}
+.book-author{font-family:var(--display);font-size:24px;margin-top:18px}
+.book-range{font-size:13px;color:var(--muted)}
+.book-h{font-family:var(--display);font-weight:400;font-size:24px;color:var(--accent);border-bottom:2px solid var(--crema);padding-bottom:6px}
+.book-h3{font-family:var(--display);font-weight:400;font-size:19px;margin-top:8px}
+.book-sign{text-align:right;font-family:var(--display);font-size:18px}
+.book-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:6px}
+.book-stats div{background:var(--crema-soft);border-radius:10px;padding:10px 6px;display:grid;justify-items:center;text-align:center}
+.book-stats b{font-family:var(--display);font-weight:400;font-size:24px;line-height:1.1}
+.book-stats span{font-size:11px;color:var(--muted)}
+.book-compare{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.book-compare div{border:1px solid var(--line);border-radius:10px;padding:12px}
+.book-compare span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.book-compare p{font-size:15px;margin-top:4px}
+.book-entry{padding:14px 0;border-bottom:1px dashed var(--line);display:grid;gap:6px}
+.book-entry:last-child{border-bottom:0}
+.book-entry-head{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.book-day{font-family:var(--display);font-size:16px;color:var(--accent)}
+.book-prompt{font-size:13px;color:var(--muted)}
+.book-text{font-size:17px}
+.book-fix{background:var(--bg);border-left:3px solid var(--crema);border-radius:0 8px 8px 0;padding:8px 12px;display:grid;gap:4px}
+.book-fix-label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--crema-ink)}
+.book-mk{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;font-size:15px}
+.book-end{text-align:center;justify-items:center}
+.book-seeds{display:flex;gap:4px;justify-content:center}
+.book-seeds .ctree{width:70px}
+@media (max-width:560px){.book-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.book-compare,.book-mk{grid-template-columns:1fr}}
+@page{size:A5;margin:13mm 12mm 15mm}
+@media print{
+  header.top,nav.tabs,#toast,.no-print,.grow-overlay{display:none!important}
+  html,body{background:#fff!important}
+  main,main.wrap{padding:0!important;margin:0!important;max-width:none!important;display:block!important}
+  .book{display:block}
+  .book-sheet{max-width:none;box-shadow:none;border-radius:0;padding:0;break-after:page}
+  .book-sheet:last-child{break-after:auto}
+  .book-cover{min-height:180mm;padding:12mm 6mm;border-radius:6px}
+  .book-entry,.book-compare,.book-stats,.book-mk>div{break-inside:avoid}
+  .book,.book *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .ctree .canopy,.ctree .ct-glow{animation:none!important}
+}
 .shop-hero-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:center}
 .shop-hero .lp-mega{font-size:clamp(38px,5.2vw,70px)}
 .shop-hero-art{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px}
@@ -791,6 +888,14 @@ body.on-landing header.top .btn:not(.primary):hover{background:var(--dark-raise)
 .shop-consent input{margin-top:3px;flex:none}
 .shop-err{color:var(--bad);min-height:1em}
 .shop-done{text-align:center;justify-items:center}
+/* shop: coming soon */
+.shop-art{position:relative}
+.soon-ribbon{position:absolute;top:12px;right:12px;background:var(--ink);color:var(--crema);font-family:var(--display);font-size:13px;padding:4px 12px;border-radius:999px}
+.soon-ribbon.big{top:auto;bottom:4%;right:50%;transform:translateX(50%) rotate(-4deg);font-size:clamp(18px,2.2vw,24px);padding:8px 22px;background:var(--crema);color:var(--ink);box-shadow:0 10px 24px -10px rgb(0 0 0 / .5)}
+.shop-card.soon:hover{transform:none;box-shadow:none}
+.shop-soon-art{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:0;padding-bottom:40px}
+.shop-soon-art>div:nth-child(2){transform:translateY(-18px) scale(1.12);z-index:1}
+.shop-soon-art svg{width:100%;height:auto}
 .shop-done-art svg,.shop-done-art img{width:200px;height:auto}
 @media (max-width:860px){
   .shop-hero-grid{grid-template-columns:1fr}

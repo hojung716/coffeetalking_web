@@ -135,8 +135,86 @@
     ['I made a mistake in my address.', 'You can cancel the order yourself while it says "Ordered", and order again. After it is packed, message us from the app.']
   ];
 
+  /* ---------- "coming soon" page (until config.js sets shop: { open: true }) ----------
+     Harvest rewards now live in the app (diary book + farm). The order code below stays for the paid shop later. */
+  const shopOpen = () => !!(CFG.shop && CFG.shop.open);
+  const SOON_FAQ = [
+    ['When will the shop open?', 'We are getting it ready now. Members will hear about it first, in the app.'],
+    ['What will you sell?', 'Korean coffee first, then snacks and study goods that Korean learners love, packed in Seoul.'],
+    ['Where will you ship?', 'We plan to ship from Seoul to the countries in our country list. We will share prices and shipping before we open.'],
+    ['Where are my harvest rewards?', 'In the app. Every harvest gives you your own Korean diary book and coffee beans to decorate your farm. Open "My farm" to see them.']
+  ];
+  function soonCard(p) {
+    const milk = /milk/i.test(p.allergens || '');
+    return `<article class="shop-card soon">
+      <div class="shop-art f-${esc(p.flavor)}">${art(p)}<span class="soon-ribbon">Coming soon</span></div>
+      <div class="shop-body">
+        <span class="eyebrow">${esc(p.brand)} · ${esc(p.pack)}</span>
+        <h3 class="shop-name">${esc(p.name)}</h3>
+        <p class="shop-ko">${esc(p.name_ko)}</p>
+        <p class="shop-desc">${esc(p.description)}</p>
+        <div class="row">${milk ? '<span class="chip warn">Contains milk</span>' : '<span class="chip good">No milk</span>'}</div>
+      </div>
+      <div class="shop-foot"><button class="btn" disabled>Coming soon</button></div>
+    </article>`;
+  }
+  function renderSoon() {
+    const ps = S.products.length ? S.products : SD.CATALOG;
+    $('shop').innerHTML = `
+    <section class="lp-sec tone-dark shop-hero">
+      <div class="lp-inner shop-hero-grid">
+        <div>
+          <span class="lp-kicker">coffeetalking shop · 준비 중</span>
+          <h1 class="lp-mega">Korean coffee &amp; study goods.<br><span class="hl">Coming soon.</span></h1>
+          <p class="lp-sub">We're getting a small shop ready: Korean coffee, snacks and study goods, packed in Seoul and sent to you.</p>
+          <div class="shop-status">
+            <p class="shop-status-big">Opening soon ☕<br>Members will hear first.</p>
+            <div class="lp-cta-row"><a class="btn cta" href="./">${S.session ? 'Back to my farm →' : 'Start writing in Korean →'}</a></div>
+          </div>
+        </div>
+        <div class="shop-soon-art" aria-hidden="true">${ps.slice(0, 3).map(p => `<div>${art(p, '')}</div>`).join('')}<span class="soon-ribbon big">Coming soon</span></div>
+      </div>
+    </section>
+
+    <section class="lp-sec tone-white" id="products">
+      <div class="lp-inner">
+        <span class="lp-kicker dark lp-center-k">A first look · 미리 보기</span>
+        <h2 class="lp-h center">What we're preparing</h2>
+        <p class="lp-lede center">Korean stick coffee is the first thing on our shelf. More is on the way.</p>
+        <div class="shop-grid">${ps.map(soonCard).join('')}</div>
+      </div>
+    </section>
+
+    ${S.session && S.orders.length ? `<section class="lp-sec tone-milk" id="orders">
+      <div class="lp-inner lp-narrow"><h2 class="lp-h">My coffee orders</h2><div class="stack">${S.orders.map(orderCard).join('')}</div></div>
+    </section>` : ''}
+
+    <section class="lp-sec tone-crema shop-soon">
+      <div class="lp-inner lp-narrow center">
+        <span class="lp-kicker dark">Meanwhile · 지금은</span>
+        <h2 class="lp-h">Your harvest rewards live in the app</h2>
+        <p class="lp-lede center">Every harvest gives you your own Korean diary book and coffee beans to decorate your farm. The next season grows one more tree.</p>
+        <div class="lp-cta-row" style="justify-content:center"><a class="btn primary big" href="./">${S.session ? 'Open my farm' : 'See how it works'}</a></div>
+      </div>
+    </section>
+
+    <section class="lp-sec tone-white">
+      <div class="lp-inner lp-narrow">
+        <h2 class="lp-h">Questions</h2>
+        <div class="lp-faq">${SOON_FAQ.map(([qq, a]) => `<details><summary>${esc(qq)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
+      </div>
+    </section>
+
+    <footer class="lp-inner lp-foot shop-foot-legal">
+      <span class="wordmark">coffee<b>talking</b></span>
+      <span class="small muted">KANU is a trademark of Dongsuh Foods Corp. coffeetalking is an independent service and is not affiliated with Dongsuh Foods. Pictures are illustrations.</span>
+      <span class="row small"><a href="terms.html">Terms</a><a href="refund.html">Refund</a><a href="privacy.html">Privacy</a></span>
+    </footer>`;
+  }
+
   function render() {
     header();
+    if (!shopOpen()) return renderSoon();
     const sample = S.products[0] || SD.CATALOG[0];
     const mine = S.session && S.orders.length;
     $('shop').innerHTML = `
@@ -290,7 +368,7 @@
     async google() { const { error } = await S.sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } }); if (error) throw error; },
     async signout() { await S.sb.auth.signOut(); },
     toProducts() { $('products')?.scrollIntoView({ behavior: 'smooth' }); },
-    redeem(v) { if (available() < 1) return toast("You don't have a harvest ready yet."); S.modal = { slug: v }; renderModal(); },
+    redeem(v) { if (!shopOpen()) return; if (available() < 1) return toast("You don't have a harvest ready yet."); S.modal = { slug: v }; renderModal(); },
     closeModal() { closeModal(); },
     async cancelOrder(v, b) {
       if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Tap again to cancel'; return; }
