@@ -240,6 +240,22 @@ ins.pop{animation-delay:.25s}
 .lp-fix-demo .lp-genkoji{min-height:72px;height:auto;padding:0 10px;border:1px solid var(--line);font-size:16px;resize:none}
 .lp-feed{display:grid;gap:8px}
 .lp-feed .diary{padding:10px 12px}
+.peek-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.peek{display:grid;gap:6px;align-content:start;text-align:left;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer;min-width:0}
+.peek:hover{border-color:var(--crema);background:var(--crema-soft)}
+@media (max-width:760px){.peek-list{grid-template-columns:1fr}}
+.sample-chip{margin-left:6px;background:var(--sunk);color:var(--muted);font-size:11px;padding:1px 8px}
+/* landing demos: longer diaries, cut after a few lines with "…" */
+.lp-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;white-space:normal;line-height:1.6}
+.lp-clamp.two{-webkit-line-clamp:2;line-clamp:2}
+.lp-feed .diary .row{gap:6px}
+.lp-fixdemo{gap:12px}
+.lp-fixdemo .lp-diff-big{font-size:clamp(17px,1.6vw,21px);line-height:1.85}
+.lp-fixdemo sup{font-size:11px;font-weight:700;color:var(--teacher);margin-left:1px}
+.lp-more{color:var(--muted);letter-spacing:2px}
+.lp-fixnotes{margin:0;padding-left:22px;display:grid;gap:6px;font-size:14px;color:var(--muted)}
+.lp-fixnotes li::marker{color:var(--teacher);font-weight:700}
+.lp-fixnotes b{color:var(--ink);margin-right:6px}
 .lp-kb{padding:8px}
 .lp-kb .kb-row button{height:38px;font-size:16px;cursor:default}
 .lp-creator{grid-template-columns:auto minmax(0,1fr);gap:24px;align-items:center;padding:28px}

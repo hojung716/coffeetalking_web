@@ -626,8 +626,16 @@ function renderLanding(){
       <div class="lp-bento">
         <article class="lp-tile wide lp-reveal ${lit([0, 1])}">
           <span class="lp-tag">첨삭</span><h3>Real corrections from a Korean teacher</h3><p>See exactly what changed, and why.</p>
-          <div class="lp-demo"><p class="diff lp-diff-big">어제 <del>카페에</del> <ins>카페에서</ins> 친구를 만났어요.</p>
-            <p class="note">Use 에서 for the place where something happens.</p></div>
+          <div class="lp-demo lp-fixdemo">
+            <div class="row between"><span class="small"><b>Sofia</b> <span class="muted">· Mexico · 6 sentences</span></span><span class="chip teacher">Teacher · 3 fixes</span></div>
+            <p class="diff lp-diff-big">어제 <del>카페에</del> <ins>카페에서</ins><sup>1</sup> 친구를 만났어요. 우리는 아이스 아메리카노를 두 잔 시켰어요.
+              친구는 다음 달에 한국에 <del>가요.</del> <ins>갈 거예요.</ins><sup>2</sup> 그래서 같이 서울 여행 <del>계획을 만들었어요.</del> <ins>계획을 세웠어요.</ins><sup>3</sup> <span class="lp-more">…</span></p>
+            <ol class="lp-fixnotes">
+              <li><b>카페에서</b> Use 에서 for the place where something happens.</li>
+              <li><b>갈 거예요</b> Next month is the future: use -(으)ㄹ 거예요.</li>
+              <li><b>계획을 세웠어요</b> In Korean you "set up" a plan: 계획을 세우다.</li>
+            </ol>
+          </div>
         </article>
         <article class="lp-tile lp-reveal ${lit([3])}">
           <span class="lp-tag">나무</span><h3>Grow your own coffee tree</h3><p>Every diary adds a leaf. Coffee blossoms at 30, coffee cherries (the fruit that holds the beans) at 50, harvest at 100. Skip too many days and it drops leaves.</p>
@@ -637,16 +645,20 @@ function renderLanding(){
         <article class="lp-tile lp-reveal ${lit([2, 4])}">
           <span class="lp-tag">구경</span><h3>Learn from other learners</h3><p>Read their diaries and how they got fixed.</p>
           <div class="lp-demo lp-feed">
-            <div class="diary"><span class="small"><b>Lucas</b> <span class="muted">· Brazil</span></span><p class="text">주말에 친구랑 PC방에 갔어요.</p></div>
-            <div class="diary"><span class="small"><b>Aisha</b> <span class="muted">· Indonesia</span></span><p class="text">올리브영에서 선크림을 샀어요.</p></div>
+            <div class="diary"><span class="small"><b>Lucas</b> <span class="muted">· Brazil</span></span>
+              <p class="text lp-clamp">주말에 친구랑 PC방에 갔어요. 처음에는 게임을 잘 못했어요. 그런데 친구가 친절하게 가르쳐 줬어요. 우리는 라면도 먹고 콜라도 마셨어요. 한국 PC방은 정말 편하고 재미있어요. 다음 주말에도 또 가고 싶어요.</p>
+              <span class="row small muted"><span class="chip teacher">Teacher checked</span>6 sentences</span></div>
+            <div class="diary"><span class="small"><b>Aisha</b> <span class="muted">· Indonesia</span></span>
+              <p class="text lp-clamp">오늘 올리브영에서 선크림을 샀어요. 직원이 새로운 제품을 추천해 줬어요. 한국어로 질문했는데 직원이 다 알아들었어요! 정말 기뻤어요. 그리고 마스크팩도 세 개 샀어요. 집에 와서 바로 사용해 봤어요.</p>
+              <span class="row small muted"><span class="chip accent">Corrected</span>6 sentences</span></div>
           </div>
         </article>
         <article class="lp-tile wide lp-reveal ${lit([4])}">
           <span class="lp-tag">응원</span><h3>Cheer each other on</h3><p>Like a diary you enjoyed. Every heart says "keep going."</p>
           <div class="lp-demo lp-likes">
-            <div class="lp-like-row"><div><span class="small"><b>Mina</b> <span class="muted">· Vietnam</span></span><p class="text">오늘 처음으로 한국어로 주문했어요!</p></div>
+            <div class="lp-like-row"><div><span class="small"><b>Mina</b> <span class="muted">· Vietnam</span></span><p class="text lp-clamp two">오늘 처음으로 한국어로 커피를 주문했어요! 너무 떨렸지만 직원이 제 말을 이해했어요. "따뜻한 라떼 한 잔 주세요"라고 말했어요. 작은 일이지만 정말 뿌듯했어요. 내일은 빵도 주문해 볼 거예요.</p></div>
               <span class="lp-heart is-on" aria-label="24 likes">♥ 24</span></div>
-            <div class="lp-like-row"><div><span class="small"><b>Daniel</b> <span class="muted">· Mexico</span></span><p class="text">요즘 매일 일기를 쓰고 있어요.</p></div>
+            <div class="lp-like-row"><div><span class="small"><b>Daniel</b> <span class="muted">· Mexico</span></span><p class="text lp-clamp two">요즘 매일 일기를 쓰고 있어요. 처음에는 한 문장도 어려웠어요. 지금은 다섯 문장을 쓸 수 있어요. 선생님 첨삭 덕분에 실수가 많이 줄었어요. 앞으로도 계속 쓸 거예요.</p></div>
               <span class="lp-heart" aria-label="9 likes">♡ 9</span></div>
           </div>
         </article>
@@ -903,7 +915,22 @@ function sHome(){
         ${st.mission.alt ? `<p class="small">${esc(st.mission.alt)}</p>` : ''}
       </section>` : ''}
     </div>
-  </div>`;
+  </div>
+  ${communityPeek()}`;
+}
+/* Home: the newest diaries from other learners (examples fill in while the community is small). */
+function communityPeek(){
+  const others = withSamples(st.diaries).filter(d => d.author_id !== st.me.id).slice(0, 3);
+  if(!others.length) return '';
+  return `<section class="card">
+    <div class="row between"><h2>From other learners <span class="ko-sub">다른 학습자들의 일기</span></h2>
+      <button class="btn small" data-act="go" data-v="diary">See all</button></div>
+    <div class="peek-list">${others.map(d => `<button class="peek" data-act="peekDiary" data-v="${d.id}">
+      <span class="small"><b>${esc(d.author ? d.author.display_name : '')}</b> <span class="muted">· ${esc(d.author ? d.author.country : '')} · ${esc(shortDate(d.local_date))}</span>${d.sample ? ' <span class="chip sample-chip">Example</span>' : ''}</span>
+      <span class="text lp-clamp two">${esc(d.body)}</span>
+      <span class="small muted">${hasTeacher(d) ? '✓ Teacher checked' : d.corrections.length ? `${d.corrections.length} correction${d.corrections.length > 1 ? 's' : ''}` : 'Waiting for correction'} · ♡ ${d.like_count}</span>
+    </button>`).join('')}</div>
+  </section>`;
 }
 /* Today's writing expression: learn the pattern → write one sentence of your own with it → take it into today's diary. */
 function sToday(){
@@ -927,7 +954,16 @@ function sToday(){
       ${a.sentence || mine ? '<button class="btn" data-act="useInDiary">Use it in today\'s diary →</button>' : ''}</div>
   </section>`;
 }
+/* While the community is small, example diaries (samples.js) fill the feed up to SampleDiaries.FILL_UP_TO.
+   They fade out by themselves as real diaries come in. Likes on them stay in this browser only. */
+function withSamples(real){
+  if(!window.SampleDiaries) return real;
+  const need = SampleDiaries.FILL_UP_TO - real.length; if(need <= 0) return real;
+  return real.concat(SampleDiaries.list(todayStr(), need)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+const sampleLiked = d => !!(ui.sampleLikes && ui.sampleLikes.has(d.id));
 function diaryCard(d){
+  if(d.sample) return sampleCard(d);
   const mine = d.author_id === st.me.id, open = ui.openDiary === d.id;
   const status = hasTeacher(d) ? '<span class="chip teacher">Teacher checked · 선생님 첨삭</span>'
     : d.corrections.length ? `<span class="chip accent">${d.corrections.length} correction${d.corrections.length > 1 ? 's' : ''}</span>`
@@ -956,10 +992,25 @@ function diaryCard(d){
       <button class="btn small" data-act="like" data-v="${d.id}" aria-pressed="${st.myLikes.has(d.id)}" aria-label="Like">${st.myLikes.has(d.id) ? '♥' : '♡'} ${d.like_count}</button></span></div>
     ${body}</article>`;
 }
+function sampleCard(d){
+  const open = ui.openDiary === d.id, c = d.corrections[0], liked = sampleLiked(d);
+  return `<article class="diary sample">
+    <div class="row between"><span class="small"><b>${esc(d.author.display_name)}</b> <span class="muted">· ${esc(d.author.country)} · ${esc(shortDate(d.local_date))}</span>
+      <span class="chip sample-chip" title="An example diary to show how coffeetalking works">Example</span></span>
+      ${c ? '<span class="chip teacher">Teacher checked · 선생님 첨삭</span>' : '<span class="chip warn">Waiting for correction</span>'}</div>
+    ${d.prompt ? `<span class="small muted">주제: ${esc(d.prompt)}</span>` : ''}
+    <p class="text">${esc(d.body)}</p>
+    <div class="row between"><button class="linkish small" data-act="toggleDiary" data-v="${d.id}">${open ? 'Hide details' : 'See corrections'}</button>
+      <button class="btn small" data-act="like" data-v="${d.id}" aria-pressed="${liked}" aria-label="Like">${liked ? '♥' : '♡'} ${d.like_count + (liked ? 1 : 0)}</button></div>
+    ${open ? (c ? `<div class="corr teacher"><div class="row"><b class="small">${esc(c.author.display_name)}</b><span class="chip teacher">Teacher</span></div>
+      <p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}</div>` : '<p class="small muted">The teacher will correct it soon.</p>') : ''}
+  </article>`;
+}
 function sDiary(){
   const t = todayStr(), p = ui.diaryPrompt || todayPrompt().ko;
   const mineToday = st.diaries.find(d => d.author_id === st.me.id && d.local_date === t);
   let list = st.diaries;
+  if(ui.feedTab === 'all') list = withSamples(list);
   if(ui.feedTab === 'pending') list = list.filter(d => !d.corrections.length && d.author_id !== st.me.id);
   if(ui.feedTab === 'mine') list = list.filter(d => d.author_id === st.me.id);
   const promptOpts = Array.from(new Set([p, ...st.prompts.map(x => x.ko), '자유 주제 (free topic)']));
@@ -1820,8 +1871,12 @@ const actions = {
     else toast(was ? 'Posted. Corrections will show up in your notifications.' : `Posted. Streak +1. You're on ${streak()} days.`);
   },
   feed(v){ ui.feedTab = v; },
-  toggleDiary(v){ ui.openDiary = ui.openDiary === +v ? null : +v; ui.suggestFor = null; },
+  peekDiary(v){ ui.studentView = 'diary'; ui.feedTab = 'all'; ui.openDiary = /^sample-/.test(v) ? v : +v; render();
+    setTimeout(() => document.querySelector(`[data-act="toggleDiary"][data-v="${v}"]`)?.closest('.diary')?.scrollIntoView({ behavior:'smooth', block:'center' }), 50);
+    return 'noRender'; },
+  toggleDiary(v){ const id = /^sample-/.test(v) ? v : +v; ui.openDiary = ui.openDiary === id ? null : id; ui.suggestFor = null; },
   async like(v){
+    if(/^sample-/.test(v)){ const s = ui.sampleLikes || (ui.sampleLikes = new Set()); s.has(v) ? s.delete(v) : s.add(v); return 'keep'; }   // example diary: only in this browser
     const id = +v;
     if(st.myLikes.has(id)) await q(sb.from('diary_likes').delete().eq('diary_id', id).eq('user_id', st.me.id));
     else await q(sb.from('diary_likes').insert({ diary_id:id }));
