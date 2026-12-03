@@ -418,6 +418,14 @@ async function refresh(...parts){
 
 /* ---------- boot & auth ---------- */
 async function boot(){
+  // A browser can keep an old tree.js / farm.js in its cache right after an update. Then the pieces don't fit together,
+  // so ask for a refresh instead of showing a broken page.
+  if(!window.CoffeeTree || !CoffeeTree.trees || !CoffeeTree.MILESTONE_BEANS || !window.CoffeeFarm){
+    appColumn().innerHTML = `<section class="card setup"><h1>coffeetalking was just updated ☕</h1>
+      <p>Please refresh the page to load the new version: press <b>Ctrl + Shift + R</b> (Mac: <b>Cmd + Shift + R</b>), or pull down to refresh on your phone.</p>
+      <div><button class="btn primary" type="button" onclick="location.reload()">Refresh</button></div></section>`;
+    return;
+  }
   if(!CFG.supabaseUrl || !CFG.supabaseAnonKey || /YOUR_/.test(CFG.supabaseUrl + CFG.supabaseAnonKey)) return renderSetup();
   if(!window.supabase){ return renderMessage('Could not load the Supabase library. Check your internet connection and reload.'); }
   sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
