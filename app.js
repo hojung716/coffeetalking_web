@@ -518,7 +518,8 @@ async function start(){
   try{ await refresh(); }catch(e){ fail(e); }
   render();
   applyTrialDraft();
-  Promise.all([loadLand(), loadWorld()]).then(() => { if(st.mode === 'student' && ['home', 'land'].includes(ui.studentView)) rerenderKeep(); });
+  Promise.all([loadLand(), loadWorld()]).then(autoPlant)   // learners who wrote before the island existed get their tree too
+    .then(() => { if(st.mode === 'student' && ['home', 'land'].includes(ui.studentView)) rerenderKeep(); });
   // A visitor who clicked a plan on the landing page goes straight to checkout after signing in.
   let wanted = null; try{ wanted = localStorage.getItem('coffeetalking-plan'); localStorage.removeItem('coffeetalking-plan'); }catch(e){}
   if(wanted && st.plan && !st.plan.member && !inFreePeriod()) openCheckout(wanted);
@@ -1379,6 +1380,20 @@ function landMe(){
   if(!me.alive) return { state:'needdiary' };
   return { state:'canplant', first:!L.villages.some(v => v.c === me.country) };
 }
+/* A diary plants my tree by itself: right after a diary (and when I open the app) a learner without a tile gets
+   the free tile closest to their country's village (or founds the village). They can move it afterwards. */
+async function autoPlant(){
+  if(!sb || !st.land || !st.me) return null;
+  const me = landMe(); if(me.state !== 'canplant') return null;
+  const [aq, ar] = landAnchor(myCountry());
+  try{
+    const res = await q(sb.rpc('claim_tile', { p_q:null, p_r:null, p_aq:aq, p_ar:ar }));
+    await loadLand(true);
+    ui.landSel = null; ui.landPlanted = res;
+    toast(me.first ? `🚩 You founded the ${myCountry()} village on coffeetalking Land and planted its first coffee tree!` : '🌱 Your coffee tree is planted on coffeetalking Land!');
+    return res;
+  }catch(e){ console.warn('auto plant failed', e); return null; }
+}
 // surrounded on every side: any free tile becomes a new outpost
 const landEncircled = () => { const L = st.land; return !!(L && L.me && !L.me.frontier.length && myVillage()); };
 
@@ -1393,6 +1408,11 @@ function mountLands(){
   document.querySelectorAll('.land-slot[data-land]').forEach(slot => {
     const key = slot.dataset.land, g = LANDS[key] || (LANDS[key] = CoffeeLand.create(landOpts(key)));
     g.update(landOpts(key)); slot.appendChild(g.el); g.wake();
+    // just planted by a diary: show it once
+    if(key === 'app' && ui.landPlanted && !ui.landPlantedShown){
+      ui.landPlantedShown = true; const p = ui.landPlanted;
+      setTimeout(() => { g.flyTo(p.q, p.r); g.select(p.q, p.r); }, 60);
+    }
   });
 }
 function showTile(key, i){
@@ -1424,12 +1444,18 @@ function tilePanel(i, inApp){
       <div class="tp-tree">${CoffeeTree.svg(t.p, { thirsty:t.dry >= 7 })}<span><b>${t.p} leaves</b><br>${esc(stg.name)} · ${esc(stg.ko)}${t.n > 1 ? `<br>Season ${t.n}` : ''}</span></div>
       ${t.w ? '<p class="tp-water">💧 Watered in the last 24 hours</p>'
         : t.dry >= 7 ? `<p class="tp-dry">🥀 Thirsty: no diary for ${t.dry} days.${t.me ? ` In ${idle - t.dry} days this tile becomes empty land.` : ''}</p>` : ''}
-      ${t.me ? `<p class="small">Only you see the ⭐. Everyone else sees “a coffee tree from ${esc(t.c)}”.</p>` : ''}`;
+      ${t.me ? `<p class="small">Only you see the ⭐. Everyone else sees “a coffee tree from ${esc(t.c)}”.</p>` : ''}
+      ${t.me && inApp ? (ui.landClaim === 'move'
+        ? '<p class="small"><b>Tap a glowing tile</b> to move your tree there.</p><button class="btn small" data-act="landClaim" data-v="0">Keep it here</button>'
+        : '<button class="btn small" data-act="landClaim" data-v="move">🌱 Move my tree to another spot</button>') : ''}`;
   }
-  const me = landMe(), can = inApp && ui.landClaim && me.state === 'canplant' && !me.first && (i.frontier || landEncircled());
+  const me = landMe(), next = i.frontier || landEncircled();
+  const plant = inApp && ui.landClaim === '1' && me.state === 'canplant' && !me.first && next;
+  const move = inApp && ui.landClaim === 'move' && me.state === 'planted' && next;
   return `<div class="tp-head"><h3>Empty land</h3></div>
-    <p>${can ? `🌱 A free spot next to your country's land (${esc(myCountry())}).` : "Wild land. A learner can plant here once their country's land reaches it."}</p>
-    ${can ? `<button class="btn primary" data-act="landPlant" data-v="${i.q},${i.r}">🌱 Plant my coffee tree here</button>` : ''}`;
+    <p>${plant || move ? `🌱 A free spot next to your country's land (${esc(myCountry())}).` : "Wild land. A learner can plant here once their country's land reaches it."}</p>
+    ${plant ? `<button class="btn primary" data-act="landPlant" data-v="${i.q},${i.r}">🌱 Plant my coffee tree here</button>` : ''}
+    ${move ? `<button class="btn primary" data-act="landMove" data-v="${i.q},${i.r}">🌱 Move my tree here</button>` : ''}`;
 }
 function landStatus(){
   const me = landMe(), c = esc(myCountry());
@@ -1443,6 +1469,11 @@ function landStatus(){
   if(me.state === 'nocountry') return `<div class="land-cta"><span>Choose your country on the Me page to join the island.</span><button class="btn" data-act="go" data-v="me">Open Me</button></div>`;
   if(me.state === 'withered') return `<div class="land-cta warn"><span>🥀 <b>Your tree withered</b> after ${st.land.idle_days} days without a diary. Write today: if nobody has planted on your tile, it comes back to life.</span>
       <button class="btn primary" data-act="go" data-v="diary">Water it with a diary</button></div>`;
+  if(me.state === 'planted' && ui.landClaim === 'move')
+    return `<div class="land-cta on"><span>🌱 <b>Tap a glowing tile</b> next to your country's land, then “Move my tree here”.</span><button class="btn" data-act="landClaim" data-v="0">Keep it where it is</button></div>`;
+  if(me.state === 'planted' && ui.landPlanted)
+    return `<div class="land-cta"><span>⭐ <b>Your coffee tree is planted!</b> It grows with every diary. Want a different spot next to your country's land?</span>
+      <span class="row"><button class="btn" data-act="landClaim" data-v="move">Move it</button><button class="btn primary" data-act="landOk">It's perfect here</button></span></div>`;
   if(me.state === 'planted' && me.tree.dry >= 7){
     const left = st.land.idle_days - me.tree.dry;
     return `<div class="land-cta warn"><span>🥀 <b>Your tree is thirsty.</b> In ${left} day${left === 1 ? '' : 's'} your tile becomes empty land that a neighbour can take.</span>
@@ -1453,7 +1484,7 @@ function landStatus(){
 function sLand(){
   const L = st.land, v = myVillage(), t = myTree();
   return `<div class="row between"><h1>coffeetalking Land <span class="ko-sub">커피톡 랜드</span></h1>
-    ${L ? `<span class="chip">🚩 ${L.villages.length} villages · 🌳 ${L.trees.length} coffee trees</span>` : ''}</div>
+    ${L ? `<span class="chip">🚩 ${L.villages.length} village${L.villages.length === 1 ? '' : 's'} · 🌳 ${L.trees.length} coffee tree${L.trees.length === 1 ? '' : 's'}</span>` : ''}</div>
   ${!L && st.landAt ? `<div class="alert warn"><span>The island opens soon.${isAdmin() ? ' (관리자: supabase/013_coffeetalking_land.sql을 실행하세요.)' : ''}</span></div>` : ''}
   ${L ? landStatus() : ''}
   <section class="card land-hero">
@@ -1512,7 +1543,8 @@ function landTeaser(){
   const L = st.land; if(!L || !window.CoffeeLand) return '';
   const me = landMe(), v = myVillage(), c = esc(myCountry());
   let msg = '';
-  if(me.state === 'canplant') msg = me.first ? `Nobody from <b>${c}</b> is on the island yet. Found your country's village! 🚩` : `Your coffee tree has no spot yet. <b>Choose your tile</b> next to your country's land 🌱`;
+  if(me.state === 'planted' && ui.landPlanted) msg = '⭐ <b>Your coffee tree is planted on the island!</b> Come and see where it grows.';
+  else if(me.state === 'canplant') msg = me.first ? `Nobody from <b>${c}</b> is on the island yet. Found your country's village! 🚩` : `Your coffee tree has no spot yet. <b>Choose your tile</b> next to your country's land 🌱`;
   else if(me.state === 'withered') msg = '🥀 Your tree withered. Write today to bring it back to life.';
   else if(me.state === 'planted' && me.tree.dry >= 7) msg = `🥀 Your tree is thirsty: ${L.idle_days - me.tree.dry} days before your tile becomes empty land.`;
   else if(v){ const N = nextLevel(v.diaries);
@@ -2363,6 +2395,7 @@ const actions = {
     }
     ui.diaryVis = null;
     clearTrial(); ui.feedTab = 'mine'; ui.diaryPrompt = null; await refresh('feed', 'mine');
+    await loadLand(true); await autoPlant();   // the diary plants (or waters) my tree on the island
     const treeAfter = treeSim();
     if(treeBefore && treeAfter && (treeAfter.points !== treeBefore.points || treeAfter.harvests.length > treeBefore.harvests.length))
       showTreeGrowth(treeBefore, treeAfter);   // watering moment: the tree grows (or is harvested) on screen
@@ -2378,9 +2411,21 @@ const actions = {
     if(hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ behavior:reducedMotion() ? 'auto' : 'smooth', block:'start' });
     return 'noRender';
   },
-  landClaim(v){   // claim mode: free tiles next to my country glow
-    ui.landClaim = v === '1'; ui.landSel = null;
-    if(ui.landClaim){ const vil = myVillage(); setTimeout(() => { if(LANDS.app && vil) LANDS.app.flyTo(vil.q, vil.r); }, 30); }
+  landClaim(v){   // choosing a spot ('1' = plant, 'move' = move my tree): free tiles next to my country glow
+    ui.landClaim = v === '0' ? false : v;
+    if(v !== 'move') ui.landSel = null;
+    const t = myTree(), vil = myVillage(), at = v === 'move' && t ? t : vil;
+    if(ui.landClaim && at) setTimeout(() => { if(LANDS.app) LANDS.app.flyTo(at.q, at.r); }, 30);
+  },
+  landOk(){ ui.landPlanted = null; },
+  async landMove(v){
+    const [pq, pr] = v.split(',').map(Number);
+    const res = await q(sb.rpc('move_tile', { p_q:pq, p_r:pr }));
+    ui.landClaim = false; ui.landSel = null; ui.landPlanted = null;
+    await loadLand(true); toast('🌱 Your coffee tree moved to its new spot.');
+    render();
+    if(res && LANDS.app){ LANDS.app.flyTo(res.q, res.r); LANDS.app.select(res.q, res.r); }
+    return 'noRender';
   },
   async landPlant(v){
     const [aq, ar] = landAnchor(myCountry());
