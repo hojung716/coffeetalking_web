@@ -497,7 +497,7 @@ async function start(){
   if(!st.session){
     renderLanding();
     loadPublic().then(() => { if(!st.session) renderLanding(); });
-    loadWorld().then(() => { if(!st.session) updateLpWorld(); });   // the globe section fills in by itself
+    loadLand().then(() => { if(!st.session) updateLpLand(); });   // the island fills in by itself
     return;
   }
   try{
@@ -511,14 +511,14 @@ async function start(){
   // links from emails open a page directly: ?view=journal, ?view=book, ?view=me …
   try{
     const u = new URL(location.href), v = u.searchParams.get('view');
-    if(v && ['home','today','diary','farm','book','journal','world','me'].includes(v)){ ui.studentView = v; if(v === 'book') fbState('app').page = null; }
+    if(v && ['home','today','diary','farm','book','journal','land','world','me'].includes(v)){ ui.studentView = v === 'world' ? 'land' : v; if(v === 'book') fbState('app').page = null; }
     if(v){ u.searchParams.delete('view'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
   }catch(e){}
   renderMessage('Loading…');
   try{ await refresh(); }catch(e){ fail(e); }
   render();
   applyTrialDraft();
-  loadWorld().then(() => { if(st.mode === 'student' && ['home', 'world'].includes(ui.studentView)) rerenderKeep(); });
+  Promise.all([loadLand(), loadWorld()]).then(() => { if(st.mode === 'student' && ['home', 'land'].includes(ui.studentView)) rerenderKeep(); });
   // A visitor who clicked a plan on the landing page goes straight to checkout after signing in.
   let wanted = null; try{ wanted = localStorage.getItem('coffeetalking-plan'); localStorage.removeItem('coffeetalking-plan'); }catch(e){}
   if(wanted && st.plan && !st.plan.member && !inFreePeriod()) openCheckout(wanted);
@@ -655,10 +655,10 @@ function renderLanding(){
 
   <section class="lp-sec tone-crema lp-world-sec">
     <div class="lp-inner">
-      <span class="lp-kicker dark lp-center-k">Coffee World · 커피 월드</span>
-      <h2 class="lp-h center">Coffee trees are growing<br><span class="hl-dark">all over the world.</span></h2>
-      <p class="lp-lede center">Every glowing country is a place where learners water a coffee tree with a Korean diary. Spin the globe. Which country writes the most this week?</p>
-      <div id="lpWorld">${lpWorld()}</div>
+      <span class="lp-kicker dark lp-center-k">coffeetalking Land · 커피톡 랜드</span>
+      <h2 class="lp-h center">One island.<br><span class="hl-dark">A coffee tree for every learner.</span></h2>
+      <p class="lp-lede center">Each learner grows their own coffee tree on one tile. Learners from the same country plant side by side, and their land grows into a village. Explore the island and find your country.</p>
+      <div id="lpLand">${lpLand()}</div>
     </div>
   </section>
 
@@ -836,7 +836,7 @@ function renderLanding(){
     <span class="row small"><a href="terms.html">Terms</a><a href="refund.html">Refund Policy</a><a href="privacy.html">Privacy Policy</a></span>
   </footer>
   </div>`;
-  mountGlobes();
+  mountLands();
   setupLandingFx();
   updateGuide();
 }
@@ -939,7 +939,7 @@ function renderOnboarding(){
 /* ---------- navigation ---------- */
 function renderNav(){
   const tabs = st.mode === 'student'
-    ? [['home','Home'],['today',"Today's expression"],['diary','Diary'],['farm','My farm'],['world','🌍 World'],['journal','My journal'],['me','Me', unread()]]
+    ? [['home','Home'],['today',"Today's expression"],['diary','Diary'],['farm','My farm'],['land','🏝 Land'],['journal','My journal'],['me','Me', unread()]]
     : [['dash','대시보드'],['content','콘텐츠'],['review','첨삭', st.admin.diaries.filter(d => !hasTeacher(d)).length],
        ['orders','주문·상품', (st.admin.orders || []).filter(o => o.status === 'requested').length],['members','회원']];
   const cur = st.mode === 'student' ? ui.studentView : ui.adminView;
@@ -952,9 +952,9 @@ function render(){
   document.documentElement.lang = st.mode === 'admin' ? 'ko' : 'en';
   renderNav();
   const v = st.mode === 'student' ? ui.studentView : ui.adminView;
-  const views = {home:sHome, today:sToday, diary:sDiary, farm:sFarm, book:sBook, world:sWorld, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, orders:aOrders, members:aMembers};
+  const views = {home:sHome, today:sToday, diary:sDiary, farm:sFarm, book:sBook, land:sLand, world:sLand, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, orders:aOrders, members:aMembers};
   appColumn().innerHTML = (views[v] || sHome)();
-  mountGlobes();
+  mountLands();
   updateGuide();
 }
 // Keep what the admin typed when the page redraws (subtitle rows live in ui.subDraft instead).
@@ -979,7 +979,7 @@ function sHome(){
   return `
   <div class="row between"><h1>Hi ${esc(st.me.display_name)} 👋 <span class="ko-sub">안녕하세요</span></h1><span class="chip">${esc(shortDate(t))} · ${WD[weekday(t)]} (your date)</span></div>
   ${treeCard()}
-  ${worldTeaser()}
+  ${landTeaser()}
   <div class="grid2">
     <section class="card streak-card" aria-label="Streak">
       <div class="row">${CUP}<span class="streak-num">${s}</span><div><b>day streak</b><br><span class="small">연속 학습 도장</span></div></div>
@@ -1343,9 +1343,10 @@ function lpBookDemo(){
     aria:"An example learner's Korean diary book", hint:'Tap a page or swipe to turn it. This is an example book; real diaries are never shown here.' });
 }
 
-/* ---------- Coffee World: the globe, this week's country league and the coffee tree comparison ----------
-   Data comes from world_stats() (supabase/012_private_diaries_and_world.sql): totals and averages per country,
-   never names or diary text. A country shows numbers only once it has `min_learners` learners. */
+/* ---------- coffeetalking Land: one hexagon island, one tile per learner ----------
+   land_map() (supabase/013_coffeetalking_land.sql) draws the island: each learner's own tree on their tile,
+   each country's village on its capital tile. world_stats() (012) still feeds the tree comparison.
+   Nothing here shows a name or a diary: only countries and trees. */
 async function loadWorld(force){
   if(!sb) return;
   if(!force && st.world && Date.now() - (st.worldAt || 0) < 5 * 60e3) return;
@@ -1353,123 +1354,132 @@ async function loadWorld(force){
   catch(e){ console.warn('world_stats unavailable: run supabase/012_private_diaries_and_world.sql', e); }
   st.worldAt = Date.now();
 }
-// This week's league: countries with enough learners, best score first (score = diaries this week ÷ active learners)
-function league(w = st.world){
-  if(!w) return [];
-  return w.countries.filter(c => c.shown && c.score != null)
-    .sort((a, b) => b.score - a.score || b.week_diaries - a.week_diaries || a.country.localeCompare(b.country))
-    .map((c, i) => Object.assign({ rank:i + 1 }, c));
+async function loadLand(force){
+  if(!sb) return;
+  if(!force && st.land && Date.now() - (st.landAt || 0) < 2 * 60e3) return;
+  try{ st.land = await q(sb.rpc('land_map')); }
+  catch(e){ console.warn('land_map unavailable: run supabase/013_coffeetalking_land.sql', e); }
+  st.landAt = Date.now();
 }
-const worldRanks = w => Object.fromEntries(league(w).map(c => [c.country, c.rank]));
 const worldCountry = (name, w = st.world) => (w && name && w.countries.find(c => c.country === name)) || null;
 const myCountry = () => (st.me && st.me.country) || '';
 const num = n => Number(n || 0).toLocaleString('en-US');
-const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : `#${r}`;
-function weekLeft(w){   // the league week ends Sunday midnight in Seoul
-  const ms = Math.max(0, Date.parse(`${w.week_end}T00:00:00+09:00`) + 864e5 - Date.now());
-  const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5);
-  return d ? `${d}d ${h}h` : `${h}h ${Math.floor(ms % 36e5 / 6e4)}m`;
+const landLevel = n => CoffeeLand.LEVELS[CoffeeLand.levelOf(n)];
+const nextLevel = n => CoffeeLand.LEVELS[CoffeeLand.levelOf(n) + 1] || null;
+const myVillage = () => (st.land && st.land.villages.find(v => v.c === myCountry())) || null;
+const myTree = () => (st.land && st.land.trees.find(t => t.me)) || null;
+function landAnchor(country){ const p = window.CountryGeo && CountryGeo.pos(country); return p ? CoffeeLand.anchor(p[0], p[1]) : [0, 0]; }
+// Where am I on the island?
+function landMe(){
+  const L = st.land; if(!L || !L.me) return { state:'none' };
+  const me = L.me, t = myTree();
+  if(t) return { state:'planted', tree:t };
+  if(me.tile) return { state:'withered', tile:me.tile };            // my tile, but no diary for too long
+  if(!me.country || me.country === 'Other') return { state:'nocountry' };
+  if(!me.alive) return { state:'needdiary' };
+  return { state:'canplant', first:!L.villages.some(v => v.c === me.country) };
 }
+// surrounded on every side: any free tile becomes a new outpost
+const landEncircled = () => { const L = st.land; return !!(L && L.me && !L.me.frontier.length && myVillage()); };
 
-/* The globes keep living between redraws: each screen leaves an empty slot, and the same globe moves into it. */
-const GLOBES = {};
-const globeSlot = key => `<div class="globe-slot" data-globe="${key}"></div>`;
-function globeOpts(key){
-  const w = st.world, app = key === 'world';
-  return { countries: w ? w.countries : [], ranks: worldRanks(w), mine: myCountry(), compact: !app,
-    selected: (app ? ui.worldSel : ui.lpWorldSel) || '',
-    onSelect: name => showCountry(key, name) };
+/* The islands keep living between redraws: each screen leaves an empty slot, and the same island moves into it. */
+const LANDS = {};
+const landSlot = key => `<div class="land-slot" data-land="${key}"></div>`;
+function landOpts(key){
+  return { data:st.land || null, mine:myCountry(), compact:key !== 'app', claim:key === 'app' && !!ui.landClaim, onSelect:i => showTile(key, i) };
 }
-function mountGlobes(){
-  if(!window.CoffeeGlobe) return;
-  document.querySelectorAll('.globe-slot[data-globe]').forEach(slot => {
-    const key = slot.dataset.globe;
-    const g = GLOBES[key] || (GLOBES[key] = CoffeeGlobe.create(globeOpts(key)));
-    g.update(globeOpts(key));
-    slot.appendChild(g.el); g.wake();
+function mountLands(){
+  if(!window.CoffeeLand) return;
+  document.querySelectorAll('.land-slot[data-land]').forEach(slot => {
+    const key = slot.dataset.land, g = LANDS[key] || (LANDS[key] = CoffeeLand.create(landOpts(key)));
+    g.update(landOpts(key)); slot.appendChild(g.el); g.wake();
   });
 }
-// pick a country: the globe turns to it and the side panel shows its numbers (no full redraw)
-function showCountry(key, name, fly){
-  if(key === 'world') ui.worldSel = name; else ui.lpWorldSel = name;
-  const g = GLOBES[key];
-  if(g){ g.update({ selected:name }); if(fly) g.flyTo(name); }
-  const p = document.getElementById(key === 'world' ? 'worldPanel' : 'lpWorldPanel');
-  if(p) p.innerHTML = worldPanel(name);
+function showTile(key, i){
+  if(key === 'app') ui.landSel = i; else ui.lpLandSel = i;
+  const p = document.getElementById(key === 'app' ? 'landPanel' : 'lpLandPanel');
+  if(p) p.innerHTML = tilePanel(i, key === 'app');
 }
-function worldTotals(w){
-  const W = w.world;
-  return `<div class="world-totals">
-    <div><b>${num(W.learners)}</b><span>learners</span></div>
-    <div><b>${num(W.countries)}</b><span>countries</span></div>
-    <div><b>${num(W.trees)}</b><span>coffee trees</span></div>
-    <div><b>${num(W.week_diaries)}</b><span>diaries this week</span></div>
+function villageProgress(v){
+  const L = landLevel(v.diaries), N = nextLevel(v.diaries);
+  return `<div class="vp">
+    <div class="vp-row"><span class="vp-ico" aria-hidden="true">${L.icon}</span>
+      <span><b>${L.name}</b> <span class="ko-sub">${L.ko}</span><br><span class="small">${num(v.diaries)} diaries · ${v.trees} coffee tree${v.trees === 1 ? '' : 's'}</span></span></div>
+    ${N ? `<div class="vp-bar" role="progressbar" aria-label="Diaries to the ${N.name}" aria-valuemin="${L.at}" aria-valuemax="${N.at}" aria-valuenow="${v.diaries}"><span style="width:${Math.max(3, Math.round((v.diaries - L.at) / (N.at - L.at) * 100))}%"></span></div>
+      <p class="small">${N.at - v.diaries} more diar${N.at - v.diaries === 1 ? 'y' : 'ies'} to ${N.icon} <b>${N.name}</b></p>`
+      : '<p class="small">The biggest village there is. 🎉</p>'}
   </div>`;
 }
-function worldPanel(name){
-  const w = st.world;
-  if(!w || !name) return '<p class="wp-empty">Tap a glowing country to see how its coffee trees are doing.</p>';
-  const c = worldCountry(name), r = league(w).find(x => x.country === name), mine = name === myCountry();
-  const head = `<div class="wp-head"><h3 class="wp-name">${esc(name)}</h3>${r ? `<span class="chip streak">${medal(r.rank)} this week</span>` : ''}${mine ? '<span class="chip">Your country</span>' : ''}</div>`;
-  if(!c) return `${head}<p class="muted">No coffee trees here yet.${mine ? ' Write a diary and plant the very first one! 🌱' : ''}</p>`;
-  if(!c.shown) return `${head}
-    <p>🌱 Coffee trees are growing here.</p>
-    <div class="wp-needs"><b>${c.needs} more learner${c.needs === 1 ? '' : 's'}</b> and ${esc(name)} joins the weekly league.</div>
-    ${mine ? '<button class="btn primary small" data-act="worldInvite">✉️ Invite a friend</button>' : ''}
-    <p class="small muted">Numbers show once a country has ${w.min_learners} learners, so nobody can be picked out.</p>`;
-  return `${head}
-    <div class="wp-tree">${CoffeeTree.svg(c.avg_leaves || 0)}<span>The average tree here<br><b>${c.avg_leaves} leaves</b></span></div>
-    <dl class="wp-stats">
-      <div><dt>Learners</dt><dd>${num(c.learners)}</dd></div><div><dt>Diaries this week</dt><dd>${num(c.week_diaries)}</dd></div>
-      <div><dt>League score</dt><dd>${Number(c.score).toFixed(2)}</dd></div><div><dt>Coffee trees</dt><dd>${num(c.trees)}</dd></div>
-    </dl>
-    ${c.watering ? '<p class="wp-water">💧 Someone here watered their tree in the last 24 hours.</p>' : ''}
-    ${mine && st.me && c.active ? `<p class="wp-you">${treeSim() && treeSim().wroteToday ? `Your diary today added <b>+${(1 / c.active).toFixed(2)}</b> to the score. ✓`
-      : `Write today's diary: <b>+${(1 / c.active).toFixed(2)}</b> for ${esc(name)}.`}</p>` : ''}`;
+function tilePanel(i, inApp){
+  if(!i) return '<p class="tp-empty">Tap a tile to see what grows there.</p>';
+  if(i.village){
+    const v = i.village;
+    return `<div class="tp-head"><h3>${esc(v.c)} village</h3>${v.c === myCountry() ? '<span class="chip">Your country</span>' : ''}</div>
+      ${villageProgress(v)}
+      ${v.watered ? '<p class="tp-water">💨 Smoke from the chimney: someone here wrote a diary today.</p>' : ''}`;
+  }
+  if(i.tree){
+    const t = i.tree, stg = CoffeeTree.info(t.p).stage, idle = st.land ? st.land.idle_days : 30;
+    return `<div class="tp-head"><h3>${t.me ? '⭐ Your coffee tree' : `A coffee tree from ${esc(t.c)}`}</h3></div>
+      <div class="tp-tree">${CoffeeTree.svg(t.p, { thirsty:t.dry >= 7 })}<span><b>${t.p} leaves</b><br>${esc(stg.name)} · ${esc(stg.ko)}${t.n > 1 ? `<br>Season ${t.n}` : ''}</span></div>
+      ${t.w ? '<p class="tp-water">💧 Watered in the last 24 hours</p>'
+        : t.dry >= 7 ? `<p class="tp-dry">🥀 Thirsty: no diary for ${t.dry} days.${t.me ? ` In ${idle - t.dry} days this tile becomes empty land.` : ''}</p>` : ''}
+      ${t.me ? `<p class="small">Only you see the ⭐. Everyone else sees “a coffee tree from ${esc(t.c)}”.</p>` : ''}`;
+  }
+  const me = landMe(), can = inApp && ui.landClaim && me.state === 'canplant' && !me.first && (i.frontier || landEncircled());
+  return `<div class="tp-head"><h3>Empty land</h3></div>
+    <p>${can ? `🌱 A free spot next to your country's land (${esc(myCountry())}).` : "Wild land. A learner can plant here once their country's land reaches it."}</p>
+    ${can ? `<button class="btn primary" data-act="landPlant" data-v="${i.q},${i.r}">🌱 Plant my coffee tree here</button>` : ''}`;
 }
-function sWorld(){
-  const w = st.world;
-  if(!w) return `<h1>Coffee World <span class="ko-sub">커피 월드</span></h1>
-    <section class="card"><p class="muted">${st.worldAt ? 'Coffee World is opening soon.' + (isAdmin() ? ' (관리자: supabase/012_private_diaries_and_world.sql을 실행하세요.)' : '') : 'Loading the world…'}</p></section>`;
-  const L = league(w), mine = myCountry();
-  if(ui.worldSel == null) ui.worldSel = worldCountry(mine) ? mine : (L[0] ? L[0].country : '');
-  return `
-  <div class="row between"><h1>Coffee World <span class="ko-sub">커피 월드</span></h1>
-    <span class="chip">League week ${esc(shortDate(w.week_start))}–${esc(shortDate(w.week_end))} · resets in ${weekLeft(w)}</span></div>
-  <section class="card world-hero">
-    <div class="world-stage">
-      ${globeSlot('world')}
-      <div class="globe-ctrl">
-        <button class="globe-btn" data-act="worldZoom" data-v="1" aria-label="Zoom in">+</button>
-        <button class="globe-btn" data-act="worldZoom" data-v="-1" aria-label="Zoom out">−</button>
-        ${window.CountryGeo && CountryGeo.pos(mine) ? `<button class="globe-btn wide" data-act="worldPick" data-v="${esc(mine)}">📍 My country</button>` : ''}
-      </div>
-      <p class="globe-help">Drag to spin · tap a country</p>
-    </div>
-    <div class="world-side">
-      ${worldTotals(w)}
-      <div id="worldPanel" class="world-panel">${worldPanel(ui.worldSel)}</div>
+function landStatus(){
+  const me = landMe(), c = esc(myCountry());
+  if(me.state === 'canplant') return me.first
+    ? `<div class="land-cta"><span>🚩 <b>Nobody from ${c} is on the island yet.</b> Found the ${c} village and plant its first coffee tree!</span>
+        <button class="btn primary" data-act="landPlant" data-v="auto">🚩 Found the ${c} village</button></div>`
+    : ui.landClaim
+    ? `<div class="land-cta on"><span>🌱 <b>Tap a glowing tile</b> next to your country's land, then “Plant my coffee tree here”.</span><button class="btn" data-act="landClaim" data-v="0">Cancel</button></div>`
+    : `<div class="land-cta"><span>🌱 <b>Your coffee tree has no home yet.</b> Choose your own tile next to your country's land.</span><button class="btn primary" data-act="landClaim" data-v="1">Choose my spot</button></div>`;
+  if(me.state === 'needdiary') return `<div class="land-cta"><span>✏️ Write a diary to plant your own coffee tree on the island.</span><button class="btn primary" data-act="go" data-v="diary">Write today's diary</button></div>`;
+  if(me.state === 'nocountry') return `<div class="land-cta"><span>Choose your country on the Me page to join the island.</span><button class="btn" data-act="go" data-v="me">Open Me</button></div>`;
+  if(me.state === 'withered') return `<div class="land-cta warn"><span>🥀 <b>Your tree withered</b> after ${st.land.idle_days} days without a diary. Write today: if nobody has planted on your tile, it comes back to life.</span>
+      <button class="btn primary" data-act="go" data-v="diary">Water it with a diary</button></div>`;
+  if(me.state === 'planted' && me.tree.dry >= 7){
+    const left = st.land.idle_days - me.tree.dry;
+    return `<div class="land-cta warn"><span>🥀 <b>Your tree is thirsty.</b> In ${left} day${left === 1 ? '' : 's'} your tile becomes empty land that a neighbour can take.</span>
+      <button class="btn primary" data-act="go" data-v="diary">Water it</button></div>`;
+  }
+  return '';
+}
+function sLand(){
+  const L = st.land, v = myVillage(), t = myTree();
+  return `<div class="row between"><h1>coffeetalking Land <span class="ko-sub">커피톡 랜드</span></h1>
+    ${L ? `<span class="chip">🚩 ${L.villages.length} villages · 🌳 ${L.trees.length} coffee trees</span>` : ''}</div>
+  ${!L && st.landAt ? `<div class="alert warn"><span>The island opens soon.${isAdmin() ? ' (관리자: supabase/013_coffeetalking_land.sql을 실행하세요.)' : ''}</span></div>` : ''}
+  ${L ? landStatus() : ''}
+  <section class="card land-hero">
+    <div class="land-stage">${landSlot('app')}<p class="land-help">Drag to move · pinch or Ctrl + scroll to zoom · tap a tile</p></div>
+    <div class="land-side">
+      ${t || v ? `<div class="row">${t ? `<button class="btn small" data-act="landGo" data-v="${t.q},${t.r}">⭐ My tree</button>` : ''}${v ? `<button class="btn small" data-act="landGo" data-v="${v.q},${v.r}">🚩 ${esc(v.c)} village</button>` : ''}</div>` : ''}
+      ${v ? `<div class="land-box"><span class="eyebrow">Our village · 우리 마을</span>${villageProgress(v)}</div>` : ''}
+      <div id="landPanel" class="land-box">${tilePanel(ui.landSel || null, true)}</div>
+      <ul class="land-rules small">
+        <li>🌳 One learner, one tile. Your tree grows with every diary.</li>
+        <li>🚩 Each country builds its village together.</li>
+        <li>🥀 ${L ? L.idle_days : 30} days without a diary: the tree withers and the tile is free for any neighbour.</li>
+      </ul>
     </div>
   </section>
-  <div class="grid2 world-grid">${leagueCard(w, L)}${compareCard(w)}</div>`;
+  <div class="grid2 world-grid">${villagesCard()}${st.world ? compareCard(st.world) : ''}</div>`;
 }
-function leagueCard(w, L){
-  const mine = myCountry(), top = L[0] ? L[0].score : 1, mr = L.find(c => c.country === mine);
-  const rows = L.slice(0, 10); if(mr && mr.rank > 10) rows.push(mr);
-  const almost = w.countries.filter(c => !c.shown).sort((a, b) => a.needs - b.needs || a.country.localeCompare(b.country));
-  return `<section class="card league-card">
-    <div class="row between"><h2>This week's league <span class="ko-sub">이번 주 국가 리그</span></h2><span class="chip">${esc(weekLeft(w))} left</span></div>
-    <p class="small muted">Score = diaries this week ÷ active learners. Every learner counts the same, so a small country can win too.</p>
-    ${rows.length ? `<ol class="league">${rows.map(c => `<li${c.country === mine ? ' class="me"' : ''}>
-      <button class="league-row" data-act="worldPick" data-v="${esc(c.country)}">
-        <span class="lg-rank">${medal(c.rank)}</span>
-        <span class="lg-name">${esc(c.country)}${c.country === mine ? ' <span class="chip">You</span>' : ''}${c.watering ? ' <span title="Watered in the last 24 hours">💧</span>' : ''}</span>
-        <span class="lg-bar" aria-hidden="true"><span style="width:${Math.max(4, Math.round(c.score / (top || 1) * 100))}%"></span></span>
-        <span class="lg-score">${Number(c.score).toFixed(2)}</span></button></li>`).join('')}</ol>`
-      : `<p class="muted">The league starts when a country has ${w.min_learners} learners. Bring friends from your country!</p>`}
-    ${almost.length ? `<div class="almost"><span class="eyebrow">Almost in the league · 곧 리그 입장</span>
-      <div class="almost-list">${almost.slice(0, 14).map(c => `<button class="chip-btn" data-act="worldPick" data-v="${esc(c.country)}">${esc(c.country)} <span class="muted">+${c.needs}</span></button>`).join('')}</div></div>` : ''}
-    <div class="row"><button class="btn small" data-act="worldInvite">✉️ Invite a friend${mine ? ` from ${esc(mine)}` : ''}</button></div>
+function villagesCard(){
+  const L = st.land; if(!L || !L.villages.length) return '';
+  const vs = L.villages.slice().sort((a, b) => b.trees - a.trees || b.diaries - a.diaries || a.c.localeCompare(b.c));
+  return `<section class="card villages-card">
+    <h2>Villages <span class="ko-sub">나라별 마을</span></h2>
+    <p class="small muted">Every country builds its village together. Tap one to visit it.</p>
+    <div class="village-list">${vs.map(v => { const Lv = landLevel(v.diaries); return `<button class="village-row${v.c === myCountry() ? ' me' : ''}" data-act="landGo" data-v="${v.q},${v.r}">
+      <span class="vr-dot" style="background:${CoffeeLand.countryColor(v.c, 48)}"></span><span class="vr-name">${esc(v.c)}</span>
+      <span class="vr-lv" title="${Lv.name}">${Lv.icon}</span><span class="vr-n">🌳 ${v.trees}</span><span>${v.watered ? '💧' : ''}</span></button>`; }).join('')}</div>
   </section>`;
 }
 function compareCard(w){
@@ -1497,35 +1507,42 @@ function compareCard(w){
       ? `<b>${gap}</b> more diar${gap === 1 ? 'y' : 'ies'} and you pass the world average.` : me ? 'You are above the world average. Keep watering! ☕' : 'Write your first diary to plant your tree.'}</p>
   </section>`;
 }
-// Home: one line about my country this week
-function worldTeaser(){
-  const w = st.world; if(!w || !w.world.learners) return '';
-  const mine = myCountry(), r = league(w).find(c => c.country === mine), c = worldCountry(mine);
-  const msg = r ? `<b>${esc(mine)}</b> is <b>${medal(r.rank)}</b> in this week's league.${c.active ? ` Your diary is worth <b>+${(1 / c.active).toFixed(2)}</b>.` : ''}`
-    : c ? `<b>${esc(mine)}</b> needs ${c.needs} more learner${c.needs === 1 ? '' : 's'} to join the league.`
-    : `Put <b>${esc(mine || 'your country')}</b> on the map with your first diary.`;
-  return `<button class="card world-teaser" data-act="go" data-v="world">
-    <span class="wt-globe" aria-hidden="true">🌍</span>
-    <span class="wt-text"><span class="eyebrow">Coffee World · 커피 월드</span><span>${msg}</span></span>
-    <span class="wt-go">See the globe →</span></button>`;
+// Home: one line about the island
+function landTeaser(){
+  const L = st.land; if(!L || !window.CoffeeLand) return '';
+  const me = landMe(), v = myVillage(), c = esc(myCountry());
+  let msg = '';
+  if(me.state === 'canplant') msg = me.first ? `Nobody from <b>${c}</b> is on the island yet. Found your country's village! 🚩` : `Your coffee tree has no spot yet. <b>Choose your tile</b> next to your country's land 🌱`;
+  else if(me.state === 'withered') msg = '🥀 Your tree withered. Write today to bring it back to life.';
+  else if(me.state === 'planted' && me.tree.dry >= 7) msg = `🥀 Your tree is thirsty: ${L.idle_days - me.tree.dry} days before your tile becomes empty land.`;
+  else if(v){ const N = nextLevel(v.diaries);
+    msg = (N ? `<b>${c} village</b>: ${N.at - v.diaries} more diar${N.at - v.diaries === 1 ? 'y' : 'ies'} to ${N.icon} ${N.name}.` : `<b>${c} village</b> has a clock tower! 🕰`) + (v.watered ? ' 💨 Someone wrote today.' : ''); }
+  if(!msg) return '';
+  return `<button class="card world-teaser" data-act="go" data-v="land">
+    <span class="wt-globe" aria-hidden="true">🏝</span>
+    <span class="wt-text"><span class="eyebrow">coffeetalking Land · 커피톡 랜드</span><span>${msg}</span></span>
+    <span class="wt-go">Visit the island →</span></button>`;
 }
-// Landing: the same globe for visitors, with the top of the league
-function lpWorld(){
-  const w = st.world, W = w && w.world, L = league(w);
-  return `<div class="lp-world">
-    <div class="lp-world-globe">${globeSlot('lp')}<p class="globe-help">Drag to spin · tap a country</p></div>
-    <div class="lp-world-side">
-      ${W && W.learners >= 5 ? worldTotals(w)
-        : `<div class="lp-world-first"><b>🌱 The first coffee trees are being planted.</b><span>Write your first diary and put your country on the map.</span></div>`}
-      ${L.length ? `<div class="lp-podium"><span class="eyebrow">This week's league</span>
-        <ol class="league mini">${L.slice(0, 3).map(c => `<li><button class="league-row" data-act="worldPick" data-v="${esc(c.country)}"><span class="lg-rank">${medal(c.rank)}</span><span class="lg-name">${esc(c.country)}</span><span class="lg-score">${Number(c.score).toFixed(2)}</span></button></li>`).join('')}</ol></div>` : ''}
-      <div id="lpWorldPanel" class="world-panel">${worldPanel(ui.lpWorldSel)}</div>
+// Landing: the same island for visitors (no planting)
+function lpLand(){
+  const L = st.land, idle = L ? L.idle_days : 30;
+  return `<div class="lp-land">
+    <div class="lp-land-map">${landSlot('lp')}<p class="land-help">Drag to explore · tap a tile</p></div>
+    <div class="lp-land-side">
+      ${L && L.trees.length >= 5 ? `<div class="world-totals"><div><b>${num(L.villages.length)}</b><span>villages</span></div><div><b>${num(L.trees.length)}</b><span>coffee trees</span></div></div>`
+        : `<div class="lp-world-first"><b>🌱 The island is just opening.</b><span>Be the first from your country: found its village and plant the first coffee tree.</span></div>`}
+      <ul class="lp-land-rules">
+        <li><span>🌳</span><span><b>One learner, one tile.</b> Your own coffee tree grows with every diary.</span></li>
+        <li><span>🚩</span><span><b>Countries build villages together.</b> Hut → roastery → café → clock tower.</span></li>
+        <li><span>🥀</span><span><b>${idle} days without a diary</b> and your tree withers. The tile is free for anyone next to it.</span></li>
+      </ul>
+      <div id="lpLandPanel" class="land-box">${tilePanel(ui.lpLandSel || null, false)}</div>
       <button class="btn cta" data-act="lpTrialGo">Plant my coffee tree →</button>
-      <p class="small muted">We only show totals per country, never names or diaries. Your diaries are yours: 🔒 keep one between you and the teacher, or 🌏 share it.</p>
+      <p class="small muted">The island shows countries and trees only, never names or diaries.</p>
     </div>
   </div>`;
 }
-function updateLpWorld(){ const el = document.getElementById('lpWorld'); if(el){ el.innerHTML = lpWorld(); mountGlobes(); } }
+function updateLpLand(){ const el = document.getElementById('lpLand'); if(el){ el.innerHTML = lpLand(); mountLands(); } }
 /* Landing: what a harvest turns into — your own diary book and a farm that keeps growing. */
 function harvestRewardStrip(){
   if(!window.CoffeeFarm || !window.CoffeeTree) return '';
@@ -2315,7 +2332,7 @@ const actions = {
   },
   async mode(v){ st.mode = v; if(v === 'admin') await refresh('admin', 'content'); window.scrollTo(0, 0); },
   go(v){ if(st.mode === 'student'){ ui.studentView = v; ui.video = null; } else ui.adminView = v; window.scrollTo(0, 0);
-    if(v === 'world') loadWorld().then(() => { if(ui.studentView === 'world') rerenderKeep(); });   // fresh numbers at most every 5 minutes
+    if(v === 'land') Promise.all([loadLand(), loadWorld()]).then(() => { if(ui.studentView === 'land') rerenderKeep(); });   // fresh island every 2 minutes at most
   },
   async reload(){ await refresh(); toast(st.mode === 'admin' ? '새로고침했어요.' : 'Updated.'); },
   said(){ ui.said = true; },
@@ -2353,20 +2370,27 @@ const actions = {
   },
   feed(v){ ui.feedTab = v; },
   pickVis(v){ ui.diaryVis = v; return 'keep'; },
-  // Coffee World
-  worldPick(v){
-    const key = st.me ? 'world' : 'lp';
-    showCountry(key, v, true);
-    const hero = document.querySelector(key === 'world' ? '.world-hero' : '.lp-world');
+  // coffeetalking Land
+  landGo(v){   // move the island's camera to a tile and select it
+    const [tq, tr] = v.split(',').map(Number), key = st.me ? 'app' : 'lp', g = LANDS[key];
+    if(g){ g.flyTo(tq, tr); g.select(tq, tr); }
+    const hero = document.querySelector(key === 'app' ? '.land-hero' : '.lp-land');
     if(hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ behavior:reducedMotion() ? 'auto' : 'smooth', block:'start' });
     return 'noRender';
   },
-  worldZoom(v){ if(GLOBES.world) GLOBES.world.zoom(+v); return 'noRender'; },
-  async worldInvite(){
-    const url = location.origin + location.pathname;
-    const text = `I write a short Korean diary every day on coffeetalking and grow a coffee tree. Join me and put ${myCountry() || 'our country'} on the map! ☕🌱`;
-    if(navigator.share){ try{ await navigator.share({ title:'coffeetalking', text, url }); }catch(e){} return 'noRender'; }
-    try{ await navigator.clipboard.writeText(`${text} ${url}`); toast('Invite copied. Paste it to a friend!'); }catch(e){ toast(url); }
+  landClaim(v){   // claim mode: free tiles next to my country glow
+    ui.landClaim = v === '1'; ui.landSel = null;
+    if(ui.landClaim){ const vil = myVillage(); setTimeout(() => { if(LANDS.app && vil) LANDS.app.flyTo(vil.q, vil.r); }, 30); }
+  },
+  async landPlant(v){
+    const [aq, ar] = landAnchor(myCountry());
+    const [pq, pr] = v === 'auto' ? [null, null] : v.split(',').map(Number);
+    const res = await q(sb.rpc('claim_tile', { p_q:pq, p_r:pr, p_aq:aq, p_ar:ar }));
+    ui.landClaim = false; ui.landSel = null;
+    await loadLand(true);
+    toast(v === 'auto' ? `🚩 You founded the ${myCountry()} village and planted its first coffee tree!` : '🌱 Your coffee tree is planted!');
+    render();
+    if(res && LANDS.app){ LANDS.app.flyTo(res.q, res.r); LANDS.app.select(res.q, res.r); }
     return 'noRender';
   },
   async setVis(v, b){
@@ -2571,7 +2595,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const fn = actions[b.dataset.act]; if(!fn) return;
-  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle','bookFlip','worldPick','worldZoom'].includes(b.dataset.act);
+  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle','bookFlip','landGo'].includes(b.dataset.act);
   if(ui.busy && !sync) return;
   syncDraft();
   if(!sync){ ui.busy = true; document.body.style.cursor = 'progress'; }
