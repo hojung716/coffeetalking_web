@@ -15,7 +15,7 @@ const COUNTRIES = ['United States','Philippines','Indonesia','India','Brazil','M
   'United Kingdom','France','Germany','Turkey','Russia','Spain','Canada','Australia','Argentina','Peru',
   'Chile','Colombia','Saudi Arabia','Egypt','Poland','Italy','Kazakhstan','Mongolia','Taiwan','China'];
 const COUNTRY_EXTRA = ['South Korea','Other'];
-const DIARY_SELECT = 'id, author_id, local_date, prompt, body, featured, like_count, report_count, created_at, ' +
+let DIARY_SELECT = 'id, author_id, local_date, prompt, body, featured, like_count, report_count, created_at, ' +
   'author:profiles!diaries_author_id_fkey(display_name, country), ' +
   'corrections(id, author_id, role, body, note, created_at, author:profiles!corrections_author_id_fkey(display_name))';
 
@@ -497,6 +497,7 @@ async function start(){
   if(!st.session){
     renderLanding();
     loadPublic().then(() => { if(!st.session) renderLanding(); });
+    loadWorld().then(() => { if(!st.session) updateLpWorld(); });   // the globe section fills in by itself
     return;
   }
   try{
@@ -505,16 +506,19 @@ async function start(){
   }
   catch(e){ fail(e, 'Could not load your profile. Run supabase/004_profile_repair.sql in Supabase.'); return renderMessage('Your profile could not be loaded.'); }
   if(!st.me.onboarded) return renderOnboarding();
+  // after 012_private_diaries_and_world.sql: diaries carry 🔒/🌏 visibility
+  if(hasVisibility() && !DIARY_SELECT.includes('visibility')) DIARY_SELECT = DIARY_SELECT.replace('featured,', 'featured, visibility,');
   // links from emails open a page directly: ?view=journal, ?view=book, ?view=me …
   try{
     const u = new URL(location.href), v = u.searchParams.get('view');
-    if(v && ['home','today','diary','farm','book','journal','me'].includes(v)){ ui.studentView = v; if(v === 'book') fbState('app').page = null; }
+    if(v && ['home','today','diary','farm','book','journal','world','me'].includes(v)){ ui.studentView = v; if(v === 'book') fbState('app').page = null; }
     if(v){ u.searchParams.delete('view'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
   }catch(e){}
   renderMessage('Loading…');
   try{ await refresh(); }catch(e){ fail(e); }
   render();
   applyTrialDraft();
+  loadWorld().then(() => { if(st.mode === 'student' && ['home', 'world'].includes(ui.studentView)) rerenderKeep(); });
   // A visitor who clicked a plan on the landing page goes straight to checkout after signing in.
   let wanted = null; try{ wanted = localStorage.getItem('coffeetalking-plan'); localStorage.removeItem('coffeetalking-plan'); }catch(e){}
   if(wanted && st.plan && !st.plan.member && !inFreePeriod()) openCheckout(wanted);
@@ -649,7 +653,16 @@ function renderLanding(){
     </div>
   </section>
 
-  <section class="lp-sec tone-crema lp-book-sec">
+  <section class="lp-sec tone-crema lp-world-sec">
+    <div class="lp-inner">
+      <span class="lp-kicker dark lp-center-k">Coffee World · 커피 월드</span>
+      <h2 class="lp-h center">Coffee trees are growing<br><span class="hl-dark">all over the world.</span></h2>
+      <p class="lp-lede center">Every glowing country is a place where learners water a coffee tree with a Korean diary. Spin the globe. Which country writes the most this week?</p>
+      <div id="lpWorld">${lpWorld()}</div>
+    </div>
+  </section>
+
+  <section class="lp-sec tone-milk lp-book-sec">
     <div class="lp-inner lp-reveal">
       <span class="lp-kicker dark lp-center-k">Your own diary book · 나만의 일기 책</span>
       <h2 class="lp-h center">Every diary becomes a page<br>of <span class="hl-dark">your own book.</span></h2>
@@ -657,7 +670,7 @@ function renderLanding(){
       <ul class="lp-book-points">
         <li><b>📖 Page 1 on day 1</b><span>Your book starts with your first diary.</span></li>
         <li><b>✏️ The teacher's red pen</b><span>Corrections right on your page.</span></li>
-        <li><b>🔁 See how far you've come</b><span>Flip back to Day 1 any time.</span></li>
+        <li><b>🔒 Yours to keep private</b><span>Only you and the teacher, or share it. You choose.</span></li>
         <li><b>📄 100 pages, yours to keep</b><span>At harvest, save it as a PDF.</span></li>
       </ul>
       ${lpBookDemo()}
@@ -801,7 +814,7 @@ function renderLanding(){
         <details><summary>What level do I need?</summary><p>If you can read Hangul, you can start. Everything comes with English and romanization.</p></details>
         <details><summary>How much time does it take?</summary><p>About five minutes a day.</p></details>
         <details><summary>Who corrects my diary?</summary><p>The coffeetalking teacher, and a few helpers the teacher picked. Other learners can read your diary, but they can't change it.</p></details>
-        <details><summary>Can other people read my diary?</summary><p>Signed-in members can read and like diaries, and see the teacher's corrections. They see your display name and country, never your email.</p></details>
+        <details><summary>Can other people read my diary?</summary><p>You choose, diary by diary. <b>🔒 Only me &amp; teacher</b> keeps it between you and the teacher. <b>🌏 Community</b> lets signed-in members read and like it and see the teacher's corrections. Either way they never see your email.</p></details>
         <details><summary>Is it free?</summary><p>${inFreePeriod()
           ? `Yes, everything is free until ${freeDateLabel()}. After that it's ${esc(launchPrice())} a month.`
           : `Membership is ${esc(launchPrice())} a month, and you can cancel anytime.`} The diaries you write are saved in your journal, and you can always read them.</p></details>
@@ -823,6 +836,7 @@ function renderLanding(){
     <span class="row small"><a href="terms.html">Terms</a><a href="refund.html">Refund Policy</a><a href="privacy.html">Privacy Policy</a></span>
   </footer>
   </div>`;
+  mountGlobes();
   setupLandingFx();
   updateGuide();
 }
@@ -925,7 +939,7 @@ function renderOnboarding(){
 /* ---------- navigation ---------- */
 function renderNav(){
   const tabs = st.mode === 'student'
-    ? [['home','Home'],['today',"Today's expression"],['diary','Diary'],['farm','My farm'],['journal','My journal'],['me','Me', unread()]]
+    ? [['home','Home'],['today',"Today's expression"],['diary','Diary'],['farm','My farm'],['world','🌍 World'],['journal','My journal'],['me','Me', unread()]]
     : [['dash','대시보드'],['content','콘텐츠'],['review','첨삭', st.admin.diaries.filter(d => !hasTeacher(d)).length],
        ['orders','주문·상품', (st.admin.orders || []).filter(o => o.status === 'requested').length],['members','회원']];
   const cur = st.mode === 'student' ? ui.studentView : ui.adminView;
@@ -938,8 +952,9 @@ function render(){
   document.documentElement.lang = st.mode === 'admin' ? 'ko' : 'en';
   renderNav();
   const v = st.mode === 'student' ? ui.studentView : ui.adminView;
-  const views = {home:sHome, today:sToday, diary:sDiary, farm:sFarm, book:sBook, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, orders:aOrders, members:aMembers};
+  const views = {home:sHome, today:sToday, diary:sDiary, farm:sFarm, book:sBook, world:sWorld, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, orders:aOrders, members:aMembers};
   appColumn().innerHTML = (views[v] || sHome)();
+  mountGlobes();
   updateGuide();
 }
 // Keep what the admin typed when the page redraws (subtitle rows live in ui.subDraft instead).
@@ -964,6 +979,7 @@ function sHome(){
   return `
   <div class="row between"><h1>Hi ${esc(st.me.display_name)} 👋 <span class="ko-sub">안녕하세요</span></h1><span class="chip">${esc(shortDate(t))} · ${WD[weekday(t)]} (your date)</span></div>
   ${treeCard()}
+  ${worldTeaser()}
   <div class="grid2">
     <section class="card streak-card" aria-label="Streak">
       <div class="row">${CUP}<span class="streak-num">${s}</span><div><b>day streak</b><br><span class="small">연속 학습 도장</span></div></div>
@@ -1038,6 +1054,34 @@ function withSamples(real){
   return real.concat(SampleDiaries.list(todayStr(), need)).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 const sampleLiked = d => !!(ui.sampleLikes && ui.sampleLikes.has(d.id));
+/* 🔒 private / 🌏 community diaries (012_private_diaries_and_world.sql). Before 012 runs, none of this shows. */
+const VIS = {
+  public:  { icon:'🌏', name:'Community', ko:'커뮤니티 공개', desc:'Other learners can read it, like it and learn from it.' },
+  private: { icon:'🔒', name:'Only me & teacher', ko:'나만 보기', desc:'Only you and the teacher (and helpers who correct) can read it.' }
+};
+const hasVisibility = () => !!st.me && 'diary_private' in st.me;
+function diaryVis(){ return ui.diaryVis || (st.me && st.me.diary_private ? 'private' : 'public'); }
+function visPicker(){
+  if(!hasVisibility()) return '';
+  const cur = diaryVis();
+  return `<div class="vis-pick" role="radiogroup" aria-label="Who can read this diary?">
+    <span class="eyebrow">Who can read it? · 공개 범위</span>
+    <div class="vis-options">${['public', 'private'].map(k => `<button type="button" class="vis-opt${cur === k ? ' on' : ''}" role="radio" aria-checked="${cur === k}" data-act="pickVis" data-v="${k}">
+      <span class="vis-ico" aria-hidden="true">${VIS[k].icon}</span><span><b>${VIS[k].name}</b> <span class="muted small">${VIS[k].ko}</span><br><span class="small muted">${VIS[k].desc}</span></span></button>`).join('')}</div>
+    <p class="small muted">Either way, the teacher corrects it and it grows your coffee tree. You can change this later.</p>
+  </div>`;
+}
+function visChip(d){
+  if(!hasVisibility() || !d.visibility) return '';
+  return d.visibility === 'private' ? '<span class="chip vis-chip private" title="Only the writer and the teacher can read this">🔒 Private</span>' : '';
+}
+// on your own diary: a small switch between private and community
+function visSwitch(d){
+  if(!hasVisibility() || !d.visibility || d.author_id !== st.me.id) return '';
+  const next = d.visibility === 'private' ? 'public' : 'private';
+  return `<div class="vis-switch"><span class="small">${VIS[d.visibility].icon} <b>${VIS[d.visibility].name}</b></span>
+    <button class="linkish small" data-act="setVis" data-v="${next}" data-id="${d.id}">${next === 'private' ? '🔒 Make it private' : '🌏 Share with the community'}</button></div>`;
+}
 function diaryCard(d){
   if(d.sample) return sampleCard(d);
   const mine = d.author_id === st.me.id, open = ui.openDiary === d.id;
@@ -1059,10 +1103,11 @@ function diaryCard(d){
         : `<button class="btn small" data-act="suggest" data-v="${d.id}">${isAdmin() ? 'Correct as the teacher' : 'Correct this diary'}</button>`;
     }
   }
-  return `<article class="diary">
-    <div class="row between"><span class="small"><b>${esc(d.author ? d.author.display_name : '')}</b> <span class="muted">· ${esc(d.author ? d.author.country : '')} · ${esc(shortDate(d.local_date))}</span></span>${status}</div>
+  return `<article class="diary${d.visibility === 'private' ? ' is-private' : ''}">
+    <div class="row between"><span class="small"><b>${esc(d.author ? d.author.display_name : '')}</b> <span class="muted">· ${esc(d.author ? d.author.country : '')} · ${esc(shortDate(d.local_date))}</span> ${visChip(d)}</span>${status}</div>
     ${d.prompt ? `<span class="small muted">주제: ${esc(d.prompt)}</span>` : ''}
     <p class="text">${esc(d.body)}</p>
+    ${mine ? visSwitch(d) : ''}
     <div class="row between"><button class="linkish small" data-act="toggleDiary" data-v="${d.id}">${open ? 'Hide details' : 'See corrections'}</button>
       <span class="row">${!mine ? (st.myReports.has(d.id) ? '<span class="small muted">Reported</span>' : `<button class="btn small" data-act="report" data-v="${d.id}">Report</button>`) : ''}
       <button class="btn small" data-act="like" data-v="${d.id}" aria-pressed="${st.myLikes.has(d.id)}" aria-label="Like">${st.myLikes.has(d.id) ? '♥' : '♡'} ${d.like_count}</button></span></div>
@@ -1097,6 +1142,7 @@ function sDiary(){
     <div class="row between"><span class="eyebrow">Today's diary · 오늘의 일기</span><span class="chip good">Written · 작성 완료</span></div>
     ${mineToday.prompt ? `<span class="small muted">주제: ${esc(mineToday.prompt)}</span>` : ''}
     <p class="text" style="font-size:17px">${esc(mineToday.body)}</p>
+    ${visSwitch(mineToday)}
     <p class="small">You can post one diary a day. Your next diary opens in <b data-clock="next">${fmtDur(msToMidnight(st.me.timezone))}</b> (midnight in ${esc(st.me.timezone)}).</p>
     <div class="row">${canCorrect() ? `<button class="btn primary" data-act="feed" data-v="pending">Correct someone else's diary</button>` : `<button class="btn primary" data-act="feed" data-v="all">Read other learners' diaries</button>`}</div>
   </section>` : !isMember() && freeLeft() <= 0 ? paywallCard() : `<section class="card">
@@ -1115,6 +1161,7 @@ function sDiary(){
     <div class="field"><label for="dText">Write about your day in Korean: what you did and how you felt. 3–6 sentences. Mistakes are welcome.</label>
       <textarea id="dText" class="genkoji ko-input" maxlength="2000" placeholder="오늘은 ... 그래서 기분이 ..."></textarea></div>
     ${Hangul.panel('dText')}
+    ${visPicker()}
     <div class="row"><button class="btn primary" data-act="postDiary">Post today's diary</button><span class="small muted">You can post once a day. The teacher (or a helper the teacher picked) corrects it.</span></div>
   </section>`}
   <div class="row" aria-label="Diary feed">
@@ -1269,7 +1316,7 @@ function levelsTimeline(current = null, o = {}){
       ${i === here ? '<span class="chip good">You are here</span>' : ''}
     </li>`).join('')}</ol>`;
 }
-/* Landing: a real flip book a visitor can turn, filled with an example learner's first four diaries. */
+/* Landing: a real flip book a visitor can turn. The diaries are a made-up example learner, never real ones. */
 const LP_BOOK = [
   { local_date:'2026-12-01', prompt:'자기소개를 해 보세요.', body:'저는 한국어를 공부해요. 한국어 정말 어려워요. 하지만 재미있어요.',
     fix:{ role:'teacher', body:'저는 한국어를 공부해요. 한국어가 정말 어려워요. 하지만 재미있어요.', note:'The subject takes 이/가: 한국어가. Great first diary!' } },
@@ -1293,8 +1340,192 @@ function lpBookDemo(){
   ];
   FB_VIEWS.lp = lpBookDemo;
   return fbView('lp', pages, { start:0, label:(i, last) => i === 0 ? 'Cover' : i === last ? 'Your turn' : `Day ${i}`,
-    aria:"An example learner's Korean diary book", hint:'Tap a page or swipe to turn it. This is an example book.' });
+    aria:"An example learner's Korean diary book", hint:'Tap a page or swipe to turn it. This is an example book; real diaries are never shown here.' });
 }
+
+/* ---------- Coffee World: the globe, this week's country league and the coffee tree comparison ----------
+   Data comes from world_stats() (supabase/012_private_diaries_and_world.sql): totals and averages per country,
+   never names or diary text. A country shows numbers only once it has `min_learners` learners. */
+async function loadWorld(force){
+  if(!sb) return;
+  if(!force && st.world && Date.now() - (st.worldAt || 0) < 5 * 60e3) return;
+  try{ st.world = await q(sb.rpc('world_stats')); }
+  catch(e){ console.warn('world_stats unavailable: run supabase/012_private_diaries_and_world.sql', e); }
+  st.worldAt = Date.now();
+}
+// This week's league: countries with enough learners, best score first (score = diaries this week ÷ active learners)
+function league(w = st.world){
+  if(!w) return [];
+  return w.countries.filter(c => c.shown && c.score != null)
+    .sort((a, b) => b.score - a.score || b.week_diaries - a.week_diaries || a.country.localeCompare(b.country))
+    .map((c, i) => Object.assign({ rank:i + 1 }, c));
+}
+const worldRanks = w => Object.fromEntries(league(w).map(c => [c.country, c.rank]));
+const worldCountry = (name, w = st.world) => (w && name && w.countries.find(c => c.country === name)) || null;
+const myCountry = () => (st.me && st.me.country) || '';
+const num = n => Number(n || 0).toLocaleString('en-US');
+const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : `#${r}`;
+function weekLeft(w){   // the league week ends Sunday midnight in Seoul
+  const ms = Math.max(0, Date.parse(`${w.week_end}T00:00:00+09:00`) + 864e5 - Date.now());
+  const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5);
+  return d ? `${d}d ${h}h` : `${h}h ${Math.floor(ms % 36e5 / 6e4)}m`;
+}
+
+/* The globes keep living between redraws: each screen leaves an empty slot, and the same globe moves into it. */
+const GLOBES = {};
+const globeSlot = key => `<div class="globe-slot" data-globe="${key}"></div>`;
+function globeOpts(key){
+  const w = st.world, app = key === 'world';
+  return { countries: w ? w.countries : [], ranks: worldRanks(w), mine: myCountry(), compact: !app,
+    selected: (app ? ui.worldSel : ui.lpWorldSel) || '',
+    onSelect: name => showCountry(key, name) };
+}
+function mountGlobes(){
+  if(!window.CoffeeGlobe) return;
+  document.querySelectorAll('.globe-slot[data-globe]').forEach(slot => {
+    const key = slot.dataset.globe;
+    const g = GLOBES[key] || (GLOBES[key] = CoffeeGlobe.create(globeOpts(key)));
+    g.update(globeOpts(key));
+    slot.appendChild(g.el); g.wake();
+  });
+}
+// pick a country: the globe turns to it and the side panel shows its numbers (no full redraw)
+function showCountry(key, name, fly){
+  if(key === 'world') ui.worldSel = name; else ui.lpWorldSel = name;
+  const g = GLOBES[key];
+  if(g){ g.update({ selected:name }); if(fly) g.flyTo(name); }
+  const p = document.getElementById(key === 'world' ? 'worldPanel' : 'lpWorldPanel');
+  if(p) p.innerHTML = worldPanel(name);
+}
+function worldTotals(w){
+  const W = w.world;
+  return `<div class="world-totals">
+    <div><b>${num(W.learners)}</b><span>learners</span></div>
+    <div><b>${num(W.countries)}</b><span>countries</span></div>
+    <div><b>${num(W.trees)}</b><span>coffee trees</span></div>
+    <div><b>${num(W.week_diaries)}</b><span>diaries this week</span></div>
+  </div>`;
+}
+function worldPanel(name){
+  const w = st.world;
+  if(!w || !name) return '<p class="wp-empty">Tap a glowing country to see how its coffee trees are doing.</p>';
+  const c = worldCountry(name), r = league(w).find(x => x.country === name), mine = name === myCountry();
+  const head = `<div class="wp-head"><h3 class="wp-name">${esc(name)}</h3>${r ? `<span class="chip streak">${medal(r.rank)} this week</span>` : ''}${mine ? '<span class="chip">Your country</span>' : ''}</div>`;
+  if(!c) return `${head}<p class="muted">No coffee trees here yet.${mine ? ' Write a diary and plant the very first one! 🌱' : ''}</p>`;
+  if(!c.shown) return `${head}
+    <p>🌱 Coffee trees are growing here.</p>
+    <div class="wp-needs"><b>${c.needs} more learner${c.needs === 1 ? '' : 's'}</b> and ${esc(name)} joins the weekly league.</div>
+    ${mine ? '<button class="btn primary small" data-act="worldInvite">✉️ Invite a friend</button>' : ''}
+    <p class="small muted">Numbers show once a country has ${w.min_learners} learners, so nobody can be picked out.</p>`;
+  return `${head}
+    <div class="wp-tree">${CoffeeTree.svg(c.avg_leaves || 0)}<span>The average tree here<br><b>${c.avg_leaves} leaves</b></span></div>
+    <dl class="wp-stats">
+      <div><dt>Learners</dt><dd>${num(c.learners)}</dd></div><div><dt>Diaries this week</dt><dd>${num(c.week_diaries)}</dd></div>
+      <div><dt>League score</dt><dd>${Number(c.score).toFixed(2)}</dd></div><div><dt>Coffee trees</dt><dd>${num(c.trees)}</dd></div>
+    </dl>
+    ${c.watering ? '<p class="wp-water">💧 Someone here watered their tree in the last 24 hours.</p>' : ''}
+    ${mine && st.me && c.active ? `<p class="wp-you">${treeSim() && treeSim().wroteToday ? `Your diary today added <b>+${(1 / c.active).toFixed(2)}</b> to the score. ✓`
+      : `Write today's diary: <b>+${(1 / c.active).toFixed(2)}</b> for ${esc(name)}.`}</p>` : ''}`;
+}
+function sWorld(){
+  const w = st.world;
+  if(!w) return `<h1>Coffee World <span class="ko-sub">커피 월드</span></h1>
+    <section class="card"><p class="muted">${st.worldAt ? 'Coffee World is opening soon.' + (isAdmin() ? ' (관리자: supabase/012_private_diaries_and_world.sql을 실행하세요.)' : '') : 'Loading the world…'}</p></section>`;
+  const L = league(w), mine = myCountry();
+  if(ui.worldSel == null) ui.worldSel = worldCountry(mine) ? mine : (L[0] ? L[0].country : '');
+  return `
+  <div class="row between"><h1>Coffee World <span class="ko-sub">커피 월드</span></h1>
+    <span class="chip">League week ${esc(shortDate(w.week_start))}–${esc(shortDate(w.week_end))} · resets in ${weekLeft(w)}</span></div>
+  <section class="card world-hero">
+    <div class="world-stage">
+      ${globeSlot('world')}
+      <div class="globe-ctrl">
+        <button class="globe-btn" data-act="worldZoom" data-v="1" aria-label="Zoom in">+</button>
+        <button class="globe-btn" data-act="worldZoom" data-v="-1" aria-label="Zoom out">−</button>
+        ${window.CountryGeo && CountryGeo.pos(mine) ? `<button class="globe-btn wide" data-act="worldPick" data-v="${esc(mine)}">📍 My country</button>` : ''}
+      </div>
+      <p class="globe-help">Drag to spin · tap a country</p>
+    </div>
+    <div class="world-side">
+      ${worldTotals(w)}
+      <div id="worldPanel" class="world-panel">${worldPanel(ui.worldSel)}</div>
+    </div>
+  </section>
+  <div class="grid2 world-grid">${leagueCard(w, L)}${compareCard(w)}</div>`;
+}
+function leagueCard(w, L){
+  const mine = myCountry(), top = L[0] ? L[0].score : 1, mr = L.find(c => c.country === mine);
+  const rows = L.slice(0, 10); if(mr && mr.rank > 10) rows.push(mr);
+  const almost = w.countries.filter(c => !c.shown).sort((a, b) => a.needs - b.needs || a.country.localeCompare(b.country));
+  return `<section class="card league-card">
+    <div class="row between"><h2>This week's league <span class="ko-sub">이번 주 국가 리그</span></h2><span class="chip">${esc(weekLeft(w))} left</span></div>
+    <p class="small muted">Score = diaries this week ÷ active learners. Every learner counts the same, so a small country can win too.</p>
+    ${rows.length ? `<ol class="league">${rows.map(c => `<li${c.country === mine ? ' class="me"' : ''}>
+      <button class="league-row" data-act="worldPick" data-v="${esc(c.country)}">
+        <span class="lg-rank">${medal(c.rank)}</span>
+        <span class="lg-name">${esc(c.country)}${c.country === mine ? ' <span class="chip">You</span>' : ''}${c.watering ? ' <span title="Watered in the last 24 hours">💧</span>' : ''}</span>
+        <span class="lg-bar" aria-hidden="true"><span style="width:${Math.max(4, Math.round(c.score / (top || 1) * 100))}%"></span></span>
+        <span class="lg-score">${Number(c.score).toFixed(2)}</span></button></li>`).join('')}</ol>`
+      : `<p class="muted">The league starts when a country has ${w.min_learners} learners. Bring friends from your country!</p>`}
+    ${almost.length ? `<div class="almost"><span class="eyebrow">Almost in the league · 곧 리그 입장</span>
+      <div class="almost-list">${almost.slice(0, 14).map(c => `<button class="chip-btn" data-act="worldPick" data-v="${esc(c.country)}">${esc(c.country)} <span class="muted">+${c.needs}</span></button>`).join('')}</div></div>` : ''}
+    <div class="row"><button class="btn small" data-act="worldInvite">✉️ Invite a friend${mine ? ` from ${esc(mine)}` : ''}</button></div>
+  </section>`;
+}
+function compareCard(w){
+  const sim = treeSim(), me = sim ? sim.points : 0, W = w.world, mine = myCountry(), mc = worldCountry(mine);
+  const tallest = w.countries.filter(c => c.shown).sort((a, b) => b.avg_leaves - a.avg_leaves)[0];
+  const cols = [
+    { label:'You', sub:st.me.display_name, p:me, cls:'me' },
+    mc && mc.shown ? { label:mine, sub:'average', p:mc.avg_leaves } : null,
+    { label:'World', sub:'average', p:W.avg_leaves },
+    tallest && tallest.country !== mine ? { label:tallest.country, sub:'tallest trees', p:tallest.avg_leaves } : null
+  ].filter(Boolean);
+  const b = W.leaf_buckets || [], total = b.reduce((s, x) => s + x, 0), k = Math.min(9, Math.floor(me / 10)), maxB = Math.max(1, ...b);
+  const pct = total ? Math.round((b.slice(0, k).reduce((s, x) => s + x, 0) + (b[k] || 0) / 2) / total * 100) : null;
+  const gap = W.avg_leaves - me;
+  return `<section class="card compare-card">
+    <h2>Tree comparison <span class="ko-sub">커피나무 성장 비교</span></h2>
+    <p class="small muted">Leaves on this season's tree. Every diary adds one.</p>
+    <div class="compare-trees">${cols.map(c => `<figure class="ct-col${c.cls ? ' ' + c.cls : ''}">
+      <div class="ct-art">${CoffeeTree.svg(c.p)}</div>
+      <figcaption><b>${esc(c.label)}</b><span>${esc(c.sub)}</span><span class="ct-leaves">${c.p} 🍃</span></figcaption></figure>`).join('')}</div>
+    ${total ? `<div class="leaf-hist" role="img" aria-label="How many learners have how many leaves. You are in the ${k * 10} to ${k * 10 + 9} leaves group.">
+      ${b.map((n, i) => `<span class="lh-col${i === k ? ' me' : ''}" title="${i * 10}–${i * 10 + 9} leaves: ${n} learner${n === 1 ? '' : 's'}"><span class="lh-bar" style="height:${Math.max(n ? 6 : 2, Math.round(n / maxB * 100))}%"></span>${i === k ? '<i>You</i>' : ''}</span>`).join('')}</div>
+      <div class="lh-axis"><span>0</span><span>50</span><span>100 leaves</span></div>` : ''}
+    <p class="compare-note">${pct != null && me ? `Your tree is taller than <b>${pct}%</b> of trees this season. ` : ''}${gap > 0
+      ? `<b>${gap}</b> more diar${gap === 1 ? 'y' : 'ies'} and you pass the world average.` : me ? 'You are above the world average. Keep watering! ☕' : 'Write your first diary to plant your tree.'}</p>
+  </section>`;
+}
+// Home: one line about my country this week
+function worldTeaser(){
+  const w = st.world; if(!w || !w.world.learners) return '';
+  const mine = myCountry(), r = league(w).find(c => c.country === mine), c = worldCountry(mine);
+  const msg = r ? `<b>${esc(mine)}</b> is <b>${medal(r.rank)}</b> in this week's league.${c.active ? ` Your diary is worth <b>+${(1 / c.active).toFixed(2)}</b>.` : ''}`
+    : c ? `<b>${esc(mine)}</b> needs ${c.needs} more learner${c.needs === 1 ? '' : 's'} to join the league.`
+    : `Put <b>${esc(mine || 'your country')}</b> on the map with your first diary.`;
+  return `<button class="card world-teaser" data-act="go" data-v="world">
+    <span class="wt-globe" aria-hidden="true">🌍</span>
+    <span class="wt-text"><span class="eyebrow">Coffee World · 커피 월드</span><span>${msg}</span></span>
+    <span class="wt-go">See the globe →</span></button>`;
+}
+// Landing: the same globe for visitors, with the top of the league
+function lpWorld(){
+  const w = st.world, W = w && w.world, L = league(w);
+  return `<div class="lp-world">
+    <div class="lp-world-globe">${globeSlot('lp')}<p class="globe-help">Drag to spin · tap a country</p></div>
+    <div class="lp-world-side">
+      ${W && W.learners >= 5 ? worldTotals(w)
+        : `<div class="lp-world-first"><b>🌱 The first coffee trees are being planted.</b><span>Write your first diary and put your country on the map.</span></div>`}
+      ${L.length ? `<div class="lp-podium"><span class="eyebrow">This week's league</span>
+        <ol class="league mini">${L.slice(0, 3).map(c => `<li><button class="league-row" data-act="worldPick" data-v="${esc(c.country)}"><span class="lg-rank">${medal(c.rank)}</span><span class="lg-name">${esc(c.country)}</span><span class="lg-score">${Number(c.score).toFixed(2)}</span></button></li>`).join('')}</ol></div>` : ''}
+      <div id="lpWorldPanel" class="world-panel">${worldPanel(ui.lpWorldSel)}</div>
+      <button class="btn cta" data-act="lpTrialGo">Plant my coffee tree →</button>
+      <p class="small muted">We only show totals per country, never names or diaries. Your diaries are yours: 🔒 keep one between you and the teacher, or 🌏 share it.</p>
+    </div>
+  </div>`;
+}
+function updateLpWorld(){ const el = document.getElementById('lpWorld'); if(el){ el.innerHTML = lpWorld(); mountGlobes(); } }
 /* Landing: what a harvest turns into — your own diary book and a farm that keeps growing. */
 function harvestRewardStrip(){
   if(!window.CoffeeFarm || !window.CoffeeTree) return '';
@@ -1820,7 +2051,8 @@ function aReview(){
   if(d){
     const t = d.corrections.find(c => c.role === 'teacher');
     panel = `<div class="row between"><span><b>${esc(d.author ? d.author.display_name : '')}</b> <span class="muted small">· ${esc(d.author ? d.author.country : '')}${d.prompt ? ` · 주제: ${esc(d.prompt)}` : ''}</span></span>
-      <label class="row small"><input type="checkbox" id="feat" data-change="feat" data-d="${d.id}" ${d.featured ? 'checked' : ''}> 영상 소개 후보</label></div>
+      ${d.visibility === 'private' ? '<span class="chip vis-chip private" title="학생이 나만 보기로 쓴 일기라 영상 소개 후보로 고를 수 없어요">🔒 나만 보기 일기</span>'
+        : `<label class="row small"><input type="checkbox" id="feat" data-change="feat" data-d="${d.id}" ${d.featured ? 'checked' : ''}> 영상 소개 후보</label>`}</div>
       <p class="text" style="font-size:17px">${esc(d.body)}</p>
       ${d.corrections.filter(c => c.role !== 'teacher').map(c => `<div class="corr"><b class="small">${esc(c.author ? c.author.display_name : '')} (도우미/학생 첨삭)</b><p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}</div>`).join('')}
       ${t ? `<div class="corr teacher"><b class="small">선생님 첨삭</b><p class="diff">${diffWords(d.body, t.body)}</p>${t.note ? `<p class="note">${esc(t.note)}</p>` : ''}</div>`
@@ -2082,7 +2314,9 @@ const actions = {
     return 'noRender';
   },
   async mode(v){ st.mode = v; if(v === 'admin') await refresh('admin', 'content'); window.scrollTo(0, 0); },
-  go(v){ if(st.mode === 'student'){ ui.studentView = v; ui.video = null; } else ui.adminView = v; window.scrollTo(0, 0); },
+  go(v){ if(st.mode === 'student'){ ui.studentView = v; ui.video = null; } else ui.adminView = v; window.scrollTo(0, 0);
+    if(v === 'world') loadWorld().then(() => { if(ui.studentView === 'world') rerenderKeep(); });   // fresh numbers at most every 5 minutes
+  },
   async reload(){ await refresh(); toast(st.mode === 'admin' ? '새로고침했어요.' : 'Updated.'); },
   said(){ ui.said = true; },
   async pick(v){
@@ -2099,12 +2333,18 @@ const actions = {
     if(!text) return toast('Write at least one sentence first.');
     const was = isDone(todayStr());
     const treeBefore = treeSim();
-    const { error } = await sb.from('diaries').insert({ prompt: document.getElementById('dPrompt').value, body: text });
+    const row = { prompt: document.getElementById('dPrompt').value, body: text };
+    if(hasVisibility()) row.visibility = diaryVis();
+    const { error } = await sb.from('diaries').insert(row);
     if(error){
       if(error.code === '23505') return toast('You already posted today. Your next diary opens at midnight.');
       if(/subscription_required/.test(error.message || '')){ await loadPlan(); toast('Your free diaries are used up. Become a member to keep writing.'); return 'keep'; }
       throw error;
     }
+    if(hasVisibility() && (row.visibility === 'private') !== !!st.me.diary_private){   // remember the choice for next time
+      try{ st.me = await q(sb.from('profiles').update({ diary_private:row.visibility === 'private' }).eq('id', st.me.id).select().single()); }catch(e){ console.warn(e); }
+    }
+    ui.diaryVis = null;
     clearTrial(); ui.feedTab = 'mine'; ui.diaryPrompt = null; await refresh('feed', 'mine');
     const treeAfter = treeSim();
     if(treeBefore && treeAfter && (treeAfter.points !== treeBefore.points || treeAfter.harvests.length > treeBefore.harvests.length))
@@ -2112,6 +2352,29 @@ const actions = {
     else toast(was ? 'Posted. Corrections will show up in your notifications.' : `Posted. Streak +1. You're on ${streak()} days.`);
   },
   feed(v){ ui.feedTab = v; },
+  pickVis(v){ ui.diaryVis = v; return 'keep'; },
+  // Coffee World
+  worldPick(v){
+    const key = st.me ? 'world' : 'lp';
+    showCountry(key, v, true);
+    const hero = document.querySelector(key === 'world' ? '.world-hero' : '.lp-world');
+    if(hero && hero.getBoundingClientRect().top < 0) hero.scrollIntoView({ behavior:reducedMotion() ? 'auto' : 'smooth', block:'start' });
+    return 'noRender';
+  },
+  worldZoom(v){ if(GLOBES.world) GLOBES.world.zoom(+v); return 'noRender'; },
+  async worldInvite(){
+    const url = location.origin + location.pathname;
+    const text = `I write a short Korean diary every day on coffeetalking and grow a coffee tree. Join me and put ${myCountry() || 'our country'} on the map! ☕🌱`;
+    if(navigator.share){ try{ await navigator.share({ title:'coffeetalking', text, url }); }catch(e){} return 'noRender'; }
+    try{ await navigator.clipboard.writeText(`${text} ${url}`); toast('Invite copied. Paste it to a friend!'); }catch(e){ toast(url); }
+    return 'noRender';
+  },
+  async setVis(v, b){
+    await q(sb.rpc('set_diary_visibility', { p_diary_id:+b.dataset.id, p_visibility:v }));
+    st.me.diary_private = v === 'private';
+    await refresh('feed', 'mine');
+    toast(v === 'private' ? '🔒 Now only you and the teacher can read it.' : '🌏 Shared with the community.');
+  },
   // diary guide: put a starter or a feeling word where the cursor is
   dgInsert(v, b){
     const el = document.getElementById(b.dataset.target || 'dText'); if(!el) return 'noRender';
@@ -2308,7 +2571,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const fn = actions[b.dataset.act]; if(!fn) return;
-  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle','bookFlip'].includes(b.dataset.act);
+  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle','bookFlip','worldPick','worldZoom'].includes(b.dataset.act);
   if(ui.busy && !sync) return;
   syncDraft();
   if(!sync){ ui.busy = true; document.body.style.cursor = 'progress'; }
