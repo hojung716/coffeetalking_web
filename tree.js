@@ -1,13 +1,13 @@
 /* My coffee tree — a real-looking coffee plant growing out of a coffee cup.
-   Growth points: +1 for each diary day. One missed day a week is a free "rest day";
-   every other missed day drops one leaf (−1 point). At 100 points the coffee is harvested,
+   Growth points: +1 for each diary day. A week (7 days in a row) without a diary drops one leaf
+   (−1 point), and so does every further week away. At 100 points the coffee is harvested,
    the beans go onto the coffee shelf, and a new season starts from a fresh coffee bean.
    Stages: bean → sprout → seedling → young plant → coffee shrub → blossoms (30) →
            green cherries (50) → ripe cherries (75) → harvest (100).
-   Exposes window.CoffeeTree = { svg, info, simulate, STAGES, MAX, REST_EVERY }. */
+   Exposes window.CoffeeTree = { svg, info, simulate, STAGES, MAX, LOSS_EVERY }. */
 (function () {
   'use strict';
-  const MAX = 100, REST_EVERY = 7;
+  const MAX = 100, LOSS_EVERY = 7;
   // Coffee beans along the way, the first time a season reaches these leaves (× the trees growing that season).
   // Same numbers as farm_beans_earned in supabase/009_farm.sql.
   const MILESTONE_BEANS = { 7: 1, 14: 1, 30: 2, 50: 3, 75: 3 };
@@ -34,17 +34,17 @@
 
   /* ---------- growth rules, replayed from the diary dates ---------- */
   const addD = (ds, n) => { const d = new Date(ds + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-  const between = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
   // dates: 'YYYY-MM-DD' of each diary (learner's local date); today: learner's local date.
+  // Leaves drop only after a whole week away: every 7th day in a row without a diary drops one leaf.
   function simulate(dates, today) {
     const set = new Set(dates), sorted = [...set].sort();
-    const out = { points: 0, season: 1, harvests: [], milestones: [], lostSinceLast: 0, totalLost: 0, lastRest: null,
-                  restAvailable: true, wroteToday: set.has(today), wroteYesterday: set.has(addD(today, -1)) };
+    const out = { points: 0, season: 1, harvests: [], milestones: [], lostSinceLast: 0, totalLost: 0,
+                  missedRun: 0, daysToLoss: LOSS_EVERY, wroteToday: set.has(today), wroteYesterday: set.has(addD(today, -1)) };
     if (!sorted.length) return out;
-    let pts = 0, lastRest = null, lost = 0, peak = 0;
+    let pts = 0, lost = 0, peak = 0, run = 0;
     for (let d = sorted[0]; d <= today; d = addD(d, 1)) {
       if (set.has(d)) {
-        pts++; lost = 0;
+        pts++; lost = 0; run = 0;
         if (pts > peak) {                                            // a new high this season: milestone beans (once per season)
           peak = pts;
           const m = MILESTONE_BEANS[pts];
@@ -52,12 +52,13 @@
         }
         if (pts >= MAX) { out.harvests.push(d); pts = 0; peak = 0; }  // harvest, then a new season
       } else if (d < today) {                                        // a past day without a diary
-        if (!lastRest || between(lastRest, d) >= REST_EVERY) lastRest = d;   // free rest day
-        else if (pts > 0) { pts--; lost++; out.totalLost++; }               // drop a leaf
+        run++;
+        if (run % LOSS_EVERY === 0 && pts > 0) { pts--; lost++; out.totalLost++; }   // a full week away: drop a leaf
       }
     }
-    out.points = pts; out.season = out.harvests.length + 1; out.lostSinceLast = lost; out.lastRest = lastRest;
-    out.restAvailable = !lastRest || between(lastRest, today) >= REST_EVERY;
+    out.points = pts; out.season = out.harvests.length + 1; out.lostSinceLast = lost;
+    out.missedRun = out.wroteToday ? 0 : run;                        // past days in a row without a diary
+    out.daysToLoss = LOSS_EVERY - (out.missedRun % LOSS_EVERY);     // 1 = skipping today too drops a leaf tonight
     return out;
   }
 
@@ -190,6 +191,6 @@
     return s;
   };
 
-  window.CoffeeTree = { svg, info, simulate, STAGES, MAX, REST_EVERY, MAX_TREES, BEANS_PER_TREE, MILESTONE_BEANS,
+  window.CoffeeTree = { svg, info, simulate, STAGES, MAX, LOSS_EVERY, MAX_TREES, BEANS_PER_TREE, MILESTONE_BEANS,
                         trees, beansFor, milestoneBeans, seasonBeans, beansEarned };
 })();

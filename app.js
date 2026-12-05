@@ -505,6 +505,12 @@ async function start(){
   }
   catch(e){ fail(e, 'Could not load your profile. Run supabase/004_profile_repair.sql in Supabase.'); return renderMessage('Your profile could not be loaded.'); }
   if(!st.me.onboarded) return renderOnboarding();
+  // links from emails open a page directly: ?view=journal, ?view=book, ?view=me …
+  try{
+    const u = new URL(location.href), v = u.searchParams.get('view');
+    if(v && ['home','today','diary','farm','book','journal','me'].includes(v)){ ui.studentView = v; if(v === 'book') fbState('app').page = null; }
+    if(v){ u.searchParams.delete('view'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+  }catch(e){}
   renderMessage('Loading…');
   try{ await refresh(); }catch(e){ fail(e); }
   render();
@@ -643,6 +649,21 @@ function renderLanding(){
     </div>
   </section>
 
+  <section class="lp-sec tone-crema lp-book-sec">
+    <div class="lp-inner lp-reveal">
+      <span class="lp-kicker dark lp-center-k">Your own diary book · 나만의 일기 책</span>
+      <h2 class="lp-h center">Every diary becomes a page<br>of <span class="hl-dark">your own book.</span></h2>
+      <p class="lp-lede center">You don't wait 100 days for it. Write your first diary and page 1 is there. Flip back any time and watch your Korean grow.</p>
+      <ul class="lp-book-points">
+        <li><b>📖 Page 1 on day 1</b><span>Your book starts with your first diary.</span></li>
+        <li><b>✏️ The teacher's red pen</b><span>Corrections right on your page.</span></li>
+        <li><b>🔁 See how far you've come</b><span>Flip back to Day 1 any time.</span></li>
+        <li><b>📄 100 pages, yours to keep</b><span>At harvest, save it as a PDF.</span></li>
+      </ul>
+      ${lpBookDemo()}
+    </div>
+  </section>
+
   <section class="lp-sec tone-dark lp-levels-sec">
     <div class="lp-inner lp-reveal">
       <span class="lp-kicker lp-center-k">Your coffee tree</span>
@@ -651,8 +672,8 @@ function renderLanding(){
       ${levelsTimeline(null, { dark:true, wood:HERO_WOOD })}
       <div class="lp-tree-rules">
         <span><b>+1 leaf</b> for every diary</span>
-        <span><b>1 rest day</b> free each week</span>
-        <span><b>−1 leaf</b> for each extra missed day</span>
+        <span><b>Busy week?</b> Missing a day costs nothing</span>
+        <span><b>−1 leaf</b> only after a whole week away</span>
         <span><b>+coffee beans</b> at 7, 14, 30, 50 and 75 leaves</span>
         <span><b>Harvest</b> at 100: your diary book + one more tree</span>
       </div>
@@ -694,7 +715,7 @@ function renderLanding(){
           </div>
         </article>
         <article class="lp-tile lp-reveal ${lit([3])}">
-          <span class="lp-tag">나무</span><h3>Grow your own coffee tree</h3><p>Every diary adds a leaf. Coffee blossoms at 30, coffee cherries (the fruit that holds the beans) at 50, harvest at 100. Skip too many days and it drops leaves.</p>
+          <span class="lp-tag">나무</span><h3>Grow your own coffee tree</h3><p>Every diary adds a leaf. Coffee blossoms at 30, coffee cherries (the fruit that holds the beans) at 50, harvest at 100. Stay away a whole week and it drops a leaf.</p>
           <div class="lp-demo lp-demo-tree">${window.CoffeeTree ? CoffeeTree.svg(80, { sway:true }) : ''}
             <span class="chip good">80 leaves · Ripe coffee cherries</span></div>
         </article>
@@ -1139,7 +1160,7 @@ function sVideos(){
     <span class="vbody"><b>${esc(x.title)}</b><span class="small muted">${esc(CAT_EN[x.category])} · ${x.expressions.length} expressions</span></span></button>`; }).join('') || '<p class="muted">No videos yet.</p>'}</div>`;
 }
 /* ---------- My coffee tree ----------
-   +1 leaf for each diary day. One missed day a week is a free rest day; every other missed day drops a leaf.
+   +1 leaf for each diary day. Every 7 days in a row without a diary drops one leaf.
    At 100 leaves the coffee is harvested: the beans go onto the coffee shelf and a new season starts. */
 function diaryDays(){ return new Set((st.myDiaries || []).map(d => d.local_date)).size; }
 function wroteOn(ds){ return (st.myDiaries || []).some(d => d.local_date === ds); }
@@ -1153,9 +1174,9 @@ function treeCard(){
   let status;
   if(today) status = '<p class="tree-note good">Watered today ✓ See you tomorrow.</p>';
   else if(sim.lostSinceLast) status = `<p class="tree-note bad">Your tree dropped <b>${sim.lostSinceLast} ${sim.lostSinceLast === 1 ? 'leaf' : 'leaves'}</b> while you were away. Write today to start growing again.</p>`;
-  else if(thirsty) status = `<p class="tree-note thirsty">Your tree is thirsty. ${sim.restAvailable
-      ? "Today can be your rest day, but tomorrow it'll start dropping leaves."
-      : "You already used this week's rest day, so missing today costs a leaf."}</p>`;
+  else if(thirsty) status = `<p class="tree-note thirsty">Your tree is thirsty. ${sim.daysToLoss === 1
+      ? "It's been almost a week. Write today, or it drops a leaf tonight."
+      : `Write a diary within ${sim.daysToLoss} days to keep every leaf.`}</p>`;
   else status = `<p class="tree-note">${diaryDays() ? (CoffeeTree.trees(sim.season) > 1 ? "Water your trees: one diary waters them all." : "Water your tree: write today's diary.") : 'Plant your coffee bean: write your first diary.'}</p>`;
   const n = CoffeeTree.trees(sim.season);
   const art = n > 1
@@ -1172,8 +1193,9 @@ function treeCard(){
       ${inf.next && inf.next.min < CoffeeTree.MAX ? `<p class="small muted">${inf.toNext} more until <b>${esc(inf.next.name)}</b>${(() => { const m = nextMilestone(sim);
         return m ? ` · <span class="bean-hint">☕ +${m.beans * n} bean${m.beans * n > 1 ? 's' : ''} at ${m.at} leaves</span>` : ''; })()}</p>` : ''}
       ${status}
-      <p class="small muted tree-rule">+1 leaf per diary · 1 free rest day a week · after that, −1 leaf per missed day · <b>Harvest at 100:</b> your own diary book 📖 + coffee beans + one more tree next season</p>
+      <p class="small muted tree-rule">+1 leaf per diary · a whole week without a diary drops 1 leaf · <b>Harvest at 100:</b> your own diary book 📖 + coffee beans + one more tree next season</p>
       <div class="row">${today ? '' : `<button class="btn primary" data-act="go" data-v="diary">${diaryDays() ? (n > 1 ? 'Water them with a diary' : 'Water it with a diary') : 'Plant my coffee bean'}</button>`}
+        <button class="btn" data-act="openBook" data-v="${sim.season}">📖 My diary book${diaryDays() ? ` · ${seasonDiaries(sim, sim.season).length}p` : ''}</button>
         <button class="btn" data-act="go" data-v="farm">🏡 My farm</button></div>
     </div>
     <details class="lv-details"${ui.levelsOpen ? ' open' : ''}>
@@ -1211,13 +1233,16 @@ function showTreeGrowth(before, after){
     ${!harvested && gotBeans ? `<p class="grow-beans">☕ <b>+${gotBeans} coffee bean${gotBeans > 1 ? 's' : ''}</b> for your farm!</p>` : ''}
     ${harvested ? `<div class="row grow-actions"><button class="btn cta" type="button" data-close data-to="farm">Plant my ${seeds} seeds 🌱</button>
       <button class="btn" type="button" data-close data-to="book">Open my diary book 📖</button></div>`
-      : '<button class="btn cta" type="button" data-close>Keep going</button>'}
+      : `<div class="row grow-actions"><button class="btn cta" type="button" data-close>Keep going</button>
+      <button class="btn" type="button" data-close data-to="book">See today's page 📖</button></div>`}
   </div>`;
   document.body.appendChild(el);
   const close = to => { el.classList.add('closing'); setTimeout(() => el.remove(), 250); document.removeEventListener('keydown', onKey);
-    if(harvested){
-      if(to === 'book'){ ui.studentView = 'book'; ui.bookSeason = before.season; }
-      else { ui.studentView = 'farm'; ui.farmPlanted = after.season; }   // the farm shows the new seeds going in
+    if(to === 'book'){   // the diary book opens on the page this diary just became (or on the cover after a harvest)
+      ui.studentView = 'book'; ui.bookSeason = harvested ? before.season : after.season; fbState('app').page = null;
+      render(); window.scrollTo(0, 0);
+    } else if(harvested){
+      ui.studentView = 'farm'; ui.farmPlanted = after.season;   // the farm shows the new seeds going in
       render(); window.scrollTo(0, 0);
     } else rerenderKeep(); };
   const onKey = e => { if(e.key === 'Escape') close(); };
@@ -1243,6 +1268,32 @@ function levelsTimeline(current = null, o = {}){
         : CoffeeTree.MILESTONE_BEANS[s.min] ? `<span class="lv-bean">+${CoffeeTree.MILESTONE_BEANS[s.min]} ☕</span>` : ''}
       ${i === here ? '<span class="chip good">You are here</span>' : ''}
     </li>`).join('')}</ol>`;
+}
+/* Landing: a real flip book a visitor can turn, filled with an example learner's first four diaries. */
+const LP_BOOK = [
+  { local_date:'2026-12-01', prompt:'자기소개를 해 보세요.', body:'저는 한국어를 공부해요. 한국어 정말 어려워요. 하지만 재미있어요.',
+    fix:{ role:'teacher', body:'저는 한국어를 공부해요. 한국어가 정말 어려워요. 하지만 재미있어요.', note:'The subject takes 이/가: 한국어가. Great first diary!' } },
+  { local_date:'2026-12-02', prompt:'오늘 어디에 갔어요?', body:'오늘 카페에 갔어요. 아이스 아메리카노 마셨어요. 날씨가 추운데 차가운 커피를 좋아해요.',
+    fix:{ role:'teacher', body:'오늘 카페에 갔어요. 아이스 아메리카노를 마셨어요. 날씨가 추운데도 차가운 커피를 좋아해요.', note:'“Even though it’s cold” = 추운데도.' } },
+  { local_date:'2026-12-03', prompt:'', body:'친구를 만났어요. 우리는 회를 먹고 같이 산책했어요. 정말 행복했어요.',
+    fix:{ role:'teacher', body:'친구를 만났어요. 우리는 회를 먹고 같이 산책했어요. 정말 행복했어요.', note:'Perfect! 완벽해요 👏' } },
+  { local_date:'2026-12-04', prompt:'가을 하면 뭐가 생각나요?', body:'나뭇잎을 밟으면 바스락바스락 소리가 나요. 가을이 정말 좋아요.', fix:null }
+];
+function lpBookDemo(){
+  if(!window.CoffeeTree) return '';
+  const n = LP_BOOK.length;
+  const pages = [
+    fbCover('Mina', n, 1, `${fmtDay(LP_BOOK[0].local_date)} – writing now`),
+    ...LP_BOOK.map((d, i) => fbDiaryPage(d, i + 1, d.fix)),
+    `<div class="fb-page fb-diary fb-blank">
+      <div class="fb-head"><span class="fb-day">Day ${n + 1}</span><span class="fb-date">today</span></div>
+      <div class="fb-body fb-waiting"><p>Your book starts with your very first diary.</p>
+        <button class="btn primary" data-act="lpTrialGo">✏️ Write my page 1</button></div>
+      <span class="fb-num">${n + 1}</span></div>`
+  ];
+  FB_VIEWS.lp = lpBookDemo;
+  return fbView('lp', pages, { start:0, label:(i, last) => i === 0 ? 'Cover' : i === last ? 'Your turn' : `Day ${i}`,
+    aria:"An example learner's Korean diary book", hint:'Tap a page or swipe to turn it. This is an example book.' });
 }
 /* Landing: what a harvest turns into — your own diary book and a farm that keeps growing. */
 function harvestRewardStrip(){
@@ -1281,11 +1332,12 @@ function bookShelf(sim){
   const hs = sim ? sim.harvests : [];
   return `<section class="card" id="coffeeShelf">
     <div class="row between"><h2>My diary books <span class="ko-sub">나의 일기 책</span></h2><span class="chip streak">📖 ${hs.length}</span></div>
-    <p class="small muted">Every harvest turns that season's diaries and corrections into your own Korean diary book. Open it and save it as a PDF.</p>
+    <p class="small muted">Every diary becomes a page of this season's book. Flip through it any time. At harvest it's finished, and you can save it as a PDF.</p>
     <div class="shelf">${hs.map((d, i) => `<button class="bag book-bag" data-act="openBook" data-v="${i + 1}">
         <span class="book-mini"><b>나의 한국어<br>100일</b><small>Season ${i + 1}</small></span><span class="small muted">${esc(fmtDay(d))}</span></button>`).join('')}
-      <div class="bag next"><span class="book-mini locked"><b>🔒</b><small>Season ${sim ? sim.season : 1}</small></span>
-        <span class="small muted">${sim ? sim.points : 0} / ${CoffeeTree.MAX} leaves</span></div></div>
+      ${sim ? `<button class="bag book-bag" data-act="openBook" data-v="${sim.season}">
+        <span class="book-mini writing"><b>나의 한국어<br>일기</b><small>Season ${sim.season} ✏️</small></span>
+        <span class="small muted">${seasonDiaries(sim, sim.season).length} pages · writing now</span></button>` : ''}</div>
   </section>`;
 }
 function sFarm(){
@@ -1342,16 +1394,136 @@ function seasonDiaries(sim, k){
   const hs = sim.harvests, start = k > 1 ? hs[k - 2] : '', end = hs[k - 1] || '9999-12-31';
   return (st.myDiaries || []).filter(d => d.local_date > start && d.local_date <= end).sort((a, b) => a.local_date.localeCompare(b.local_date));
 }
+/* ---------- My diary book ----------
+   The book exists from the very first diary: every diary is one page, and the learner flips through it like a
+   real diary (two pages side by side on a wide screen, one page on a phone). At harvest the season's book is
+   finished and the printable layout below (Save as PDF) opens. */
+const BOOK_WIDE = '(min-width: 820px)';
+function bookWide(){ return window.matchMedia(BOOK_WIDE).matches; }
+function fbCover(name, points, season, range){
+  return `<div class="fb-page fb-cover">
+    <span class="fb-cover-season">Season ${season} · coffeetalking</span>
+    <div class="fb-cover-tree">${CoffeeTree.svg(points)}</div>
+    <h2 class="fb-cover-title">나의 한국어 일기</h2>
+    <p class="fb-cover-sub">My Korean Diary</p>
+    <p class="fb-cover-author">${esc(name)}</p>
+    ${range ? `<p class="fb-cover-range">${esc(range)}</p>` : ''}
+  </div>`;
+}
+// c: the correction to show (the learner's book picks it; the landing demo passes its own)
+function fbDiaryPage(d, n, c = chosenCorrection(d)){
+  return `<div class="fb-page fb-diary">
+    <div class="fb-head"><span class="fb-day">Day ${n}</span><span class="fb-date">${esc(fmtDay(d.local_date))} · ${WD[weekday(d.local_date)]}</span></div>
+    ${d.prompt ? `<p class="fb-prompt">주제 · ${esc(d.prompt)}</p>` : ''}
+    <div class="fb-body"><p class="fb-text">${c ? diffWords(d.body, c.body) : esc(d.body)}</p>
+      ${c && c.note ? `<p class="fb-note">${esc(c.note)}</p>` : ''}</div>
+    ${c ? `<span class="fb-stamp${c.role === 'teacher' ? ' teacher' : ''}">${c.role === 'teacher' ? '선생님 첨삭 ✓' : '첨삭 ✓'}</span>`
+        : '<span class="fb-stamp wait">Waiting for correction</span>'}
+    <span class="fb-num">${n}</span>
+  </div>`;
+}
+function flipBook(sim, k, ds, done){
+  const name = st.me.display_name, today = sim.wroteToday, next = ds.length + 1;
+  const cover = fbCover(name, done ? CoffeeTree.MAX : sim.points, k,
+    ds.length ? `${fmtDay(ds[0].local_date)} – ${done ? fmtDay(ds[ds.length - 1].local_date) : 'writing now'}` : '');
+  const tail = done
+    ? `<div class="fb-page fb-end"><h2 class="fb-end-title">The End · 끝</h2>
+        <p>${ds.length} diaries. Every sentence in this book is one you built yourself.</p>
+        <button class="btn primary" data-act="printBook">📄 Save as PDF</button></div>`
+    : `<div class="fb-page fb-diary fb-blank">
+        <div class="fb-head"><span class="fb-day">Day ${next}</span><span class="fb-date">${today ? 'tomorrow' : 'today'}</span></div>
+        <div class="fb-body fb-waiting">
+          <p>${today ? 'See you tomorrow. Your next page is waiting here.' : ds.length ? "Today's page is still empty." : 'Your book starts with your very first diary.'}</p>
+          ${today ? '' : `<button class="btn primary" data-act="go" data-v="diary">✏️ Write ${ds.length ? "today's page" : 'page 1'}</button>`}
+        </div>
+        <span class="fb-num">${next}</span></div>`;
+  const pages = [cover, ...ds.map((d, i) => fbDiaryPage(d, i + 1)), tail];
+  FB_VIEWS.app = () => flipBook(sim, k, ds, done);
+  return fbView('app', pages, {
+    // a finished book opens on its cover, the book being written on its newest page
+    start: done ? 0 : ds.length,
+    label: (i, lastAt) => i === 0 ? 'Cover' : i === lastAt ? (done ? 'The end' : `Day ${next}`) : `Day ${i}`,
+    aria: `My Korean diary, Season ${k}`,
+    hint: 'Tap a page, swipe, or use the ← → keys to turn the page.'
+  });
+}
+/* One flip book on screen. key: 'app' (the learner's book) or 'lp' (the landing page demo).
+   Turning a page redraws only this book (FB_VIEWS[key]), so the page around it never jumps. */
+const FB_VIEWS = {};
+function fbState(key){ const all = ui.fb || (ui.fb = {}); return all[key] || (all[key] = { page:null }); }
+function fbView(key, pages, o){
+  const s = fbState(key), wide = bookWide(), lastAt = pages.length - 1;
+  let at = s.page == null ? (o.start || 0) : s.page;
+  at = Math.max(0, Math.min(lastAt, at));
+  if(wide) at -= at % 2;
+  s.page = at; s.lastAt = lastAt;
+  const sheet = (i, side) => {
+    const go = side === 'left' ? 'prev' : 'next';
+    return i <= lastAt ? `<div class="fb-sheet fb-${side}" data-act="bookFlip" data-v="${go}">${pages[i]}</div>`
+      : `<div class="fb-sheet fb-${side} fb-backcover" aria-hidden="true"></div>`;
+  };
+  // The page turn: a leaf with the old page on its front and the new page on its back swings over the spine.
+  // "under" keeps the old page visible on the half the leaf hasn't covered yet.
+  const dir = s.dir, from = s.from; s.dir = null;
+  const face = i => i == null || i < 0 ? '' : i > lastAt ? '<div class="fb-page fb-backcover"></div>' : pages[i];
+  let turn = '';
+  if(dir && from != null && from !== at && !reducedMotion()){
+    const leaf = (cls, front, back) => `<div class="fb-leaf ${cls}" aria-hidden="true"><div class="fb-face">${front}</div><div class="fb-face back">${back}</div></div>`;
+    const under = (cls, html) => `<div class="fb-under ${cls}" aria-hidden="true">${html}</div>`;
+    if(wide) turn = dir === 'next'
+      ? under('fb-under-l', face(from)) + leaf('fb-leaf-r', face(from + 1), face(at))
+      : under('fb-under-r', face(from + 1)) + leaf('fb-leaf-l', face(from), face(at + 1));
+    else turn = dir === 'next'
+      ? leaf('fb-leaf-s fwd', face(from), '')
+      : under('fb-under-s', face(from)) + leaf('fb-leaf-s back-in', face(at), '');
+  }
+  const shown = wide ? [at, at + 1] : [at];
+  const label = shown.filter(i => i <= lastAt).map(i => o.label(i, lastAt)).join(' – ');
+  const canPrev = at > 0, canNext = at + (wide ? 2 : 1) <= lastAt;
+  return `<div class="flipbook${wide ? ' wide' : ''}" id="fb-${key}" data-book="${key}" aria-roledescription="book" aria-label="${esc(o.aria)}">
+    <div class="fb-spread" aria-live="polite">${wide ? sheet(at, 'left') + sheet(at + 1, 'right') : sheet(at, 'single')}${turn}</div>
+    <div class="fb-nav">
+      <button class="btn small" data-act="bookFlip" data-v="first" ${canPrev ? '' : 'disabled'} aria-label="Cover">⏮</button>
+      <button class="btn" data-act="bookFlip" data-v="prev" ${canPrev ? '' : 'disabled'}>‹ Prev</button>
+      <span class="fb-label">${label}</span>
+      <button class="btn" data-act="bookFlip" data-v="next" ${canNext ? '' : 'disabled'}>Next ›</button>
+      <button class="btn small" data-act="bookFlip" data-v="last" ${canNext ? '' : 'disabled'} aria-label="Newest page">⏭</button>
+    </div>
+    <p class="small muted fb-hint">${esc(o.hint)}</p>
+  </div>`;
+}
+// Turn a book's page: prev / next / first / last. Returns false when there is nowhere to go.
+function fbTurn(key, v){
+  const s = fbState(key), step = bookWide() ? 2 : 1, at = s.page || 0;
+  const to = v === 'first' ? 0 : v === 'last' ? 1e6 : v === 'prev' ? at - step : at + step;
+  if(to < 0 || (v === 'prev' && at === 0) || (v === 'next' && to > (s.lastAt ?? 1e6)) || (v === 'first' && at === 0)) return false;
+  s.dir = to < at ? 'prev' : 'next'; s.from = at; s.page = to;
+  const el = document.getElementById('fb-' + key), make = FB_VIEWS[key];
+  if(el && make) el.outerHTML = make();
+  return true;
+}
 function sBook(){
-  const sim = treeSim(), k = Math.max(1, ui.bookSeason || 1);
-  const done = !!sim && k <= sim.harvests.length, preview = !done && isAdmin();
-  const back = '<button class="btn" data-act="go" data-v="farm">← My farm</button>';
-  if(!sim || (!done && !preview)) return `<div class="row">${back}</div>
-    <section class="card book-locked"><span class="book-mini locked"><b>🔒</b><small>Season ${k}</small></span>
-      <h2>Your Season ${k} diary book opens at harvest</h2>
-      <p class="muted">${sim ? `${CoffeeTree.MAX - sim.points} more leaves to go. Every diary you write becomes a page.` : ''}</p></section>`;
+  const sim = treeSim(); if(!sim) return '<p class="loading">Loading…</p>';
+  const k = Math.min(sim.season, Math.max(1, ui.bookSeason || sim.season));
+  const done = k <= sim.harvests.length, preview = !done && isAdmin();
   const ds = seasonDiaries(sim, k);
-  if(!ds.length) return `<div class="row">${back}</div><section class="card"><p class="muted">No diaries in this season yet.</p></section>`;
+  const seasons = Array.from({ length:sim.season }, (_, i) => i + 1);
+  const pdf = done || preview
+    ? '<button class="btn primary" data-act="printBook">📄 Save as PDF</button>'
+    : `<span class="chip">🔒 PDF at harvest · ${CoffeeTree.MAX - sim.points} leaves to go</span>`;
+  return `<div class="book-toolbar no-print">
+    <div class="row between"><button class="btn" data-act="go" data-v="farm">← My farm</button>${pdf}</div>
+    <div class="row between"><h1>My diary book <span class="ko-sub">나의 일기 책</span></h1>
+      ${seasons.length > 1 ? `<span class="row">${seasons.map(s => `<button class="btn small ${s === k ? 'primary' : ''}" data-act="openBook" data-v="${s}">Season ${s}${s <= sim.harvests.length ? ' ✓' : ''}</button>`).join('')}</span>` : ''}</div>
+    <p class="small muted">${done ? `Season ${k} is finished: ${ds.length} pages. In the print window, choose <b>Save as PDF</b>. On a phone: Share → Print → Save as PDF.`
+      : `Every diary you write becomes a page. <b>${ds.length}</b> page${ds.length === 1 ? '' : 's'} so far. At harvest (100 leaves) your book is finished and you can save it as a PDF.`}</p>
+    ${preview && ds.length ? '<div class="alert warn"><span>관리자 미리보기: 아직 수확 전인 시즌도 PDF로 저장해 볼 수 있어요. 학생에게는 수확 후에 열려요.</span></div>' : ''}
+  </div>
+  <div class="no-print">${flipBook(sim, k, ds, done)}</div>
+  ${(done || preview) && ds.length ? `<div class="book-print">${bookPrint(k, ds)}</div>` : ''}`;
+}
+/* The printable book (Save as PDF): cover, a letter, every diary with its correction, the mistake notebook. */
+function bookPrint(k, ds){
   const name = st.me.display_name, first = ds[0], last = ds[ds.length - 1];
   const len = d => d.body.replace(/\s/g, '').length;
   const chars = ds.reduce((s, d) => s + len(d), 0), corrected = ds.filter(d => chosenCorrection(d)).length;
@@ -1363,12 +1535,7 @@ function sBook(){
       ${c ? `<div class="book-fix"><span class="book-fix-label">${c.role === 'teacher' ? 'Teacher’s correction · 선생님 첨삭' : 'Correction · 첨삭'}</span>
         <p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}</div>` : ''}
     </article>`; };
-  return `<div class="book-toolbar no-print">
-    <div class="row between">${back}<button class="btn primary" data-act="printBook">📄 Save as PDF</button></div>
-    <p class="small muted">In the print window, choose <b>Save as PDF</b> as the printer. On a phone: Share → Print → Save as PDF.</p>
-    ${preview ? '<div class="alert warn"><span>관리자 미리보기: 아직 수확 전인 시즌이라 지금까지 쓴 일기로 만들었어요. 학생에게는 수확 후에 열려요.</span></div>' : ''}
-  </div>
-  <div class="book">
+  return `<div class="book">
     <section class="book-sheet book-cover">
       <span class="book-season">Season ${k} · coffeetalking</span>
       <div class="book-tree">${CoffeeTree.svg(100)}</div>
@@ -1511,6 +1678,10 @@ function sMe(){
     <div class="grid2"><div class="field"><label for="pfName">Display name</label><input type="text" id="pfName" maxlength="30" value="${esc(st.me.display_name)}"></div>
     <div class="field"><label for="pfPlace">Where you live · 사는 곳</label>${placeSelect('pfPlace', '', st.me.country, st.me.timezone)}</div></div>
     <div><button class="btn small" data-act="saveProfile">Save profile</button></div></section>
+  ${'email_corrections' in st.me ? `<section class="card"><h2>Email <span class="ko-sub">이메일 알림</span></h2>
+    <label class="row"><input type="checkbox" data-change="emailPref" ${st.me.email_corrections ? 'checked' : ''}>
+      <span>Email me when my diary gets corrected</span></label>
+    <p class="small muted">We send it to the Google account you signed in with, at most one every 10 minutes. Nothing else.</p></section>` : ''}
   <section class="card"><h2>My diaries <span class="ko-sub">최근 ${mine.length}개</span></h2>
     <div class="stack">${mine.map(diaryCard).join('') || '<p class="small muted">You have not written a diary yet.</p>'}</div></section>`;
 }
@@ -1822,7 +1993,12 @@ const actions = {
     await q(sb.from('farm_items').delete().eq('user_id', st.me.id).eq('slot', +v));
     await loadFarm(); toast('Put away. Your beans are back.'); return 'keep';
   },
-  openBook(v){ ui.studentView = 'book'; ui.bookSeason = +v; window.scrollTo(0, 0); },
+  openBook(v){ ui.studentView = 'book'; ui.bookSeason = +v; fbState('app').page = null; window.scrollTo(0, 0); },
+  bookFlip(v, b){   // turn a book's page (the learner's book or the landing demo); only that book redraws
+    const box = b.closest('[data-book]');
+    fbTurn(box ? box.dataset.book : 'app', v);
+    return 'noRender';
+  },
   printBook(){ window.print(); return 'noRender'; },
   // admin: coffee orders and products
   orderFilter(v){ ui.orderFilter = v; },
@@ -2132,7 +2308,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const fn = actions[b.dataset.act]; if(!fn) return;
-  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle'].includes(b.dataset.act);
+  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle','bookFlip'].includes(b.dataset.act);
   if(ui.busy && !sync) return;
   syncDraft();
   if(!sync){ ui.busy = true; document.body.style.cursor = 'progress'; }
@@ -2165,6 +2341,9 @@ document.addEventListener('change', async e => {
       await refresh('content'); render(); return; }
     if(k === 'feat'){ await q(sb.from('diaries').update({ featured:el.checked }).eq('id', +el.dataset.d)); await refresh('admin');
       toast(el.checked ? '영상 소개 후보로 표시했어요.' : '후보에서 뺐어요.'); return; }
+    if(k === 'emailPref'){
+      st.me = await q(sb.from('profiles').update({ email_corrections:el.checked }).eq('id', st.me.id).select().single());
+      toast(el.checked ? "We'll email you when your diary is corrected." : 'Correction emails are off.'); return; }
     if(k === 'memberRole'){ await q(sb.from('profiles').update({ role:el.value }).eq('id', el.dataset.id)); await refresh('admin'); toast('역할을 바꿨어요.'); return; }
   }catch(err){ fail(err); render(); }
 });
@@ -2181,6 +2360,29 @@ document.addEventListener('submit', async e => {
       await start();
     }
   }catch(err){ fail(err); }
+});
+
+/* The diary book: ← → keys and swipes turn the page; switching between one page and two pages redraws it. */
+const inBook = () => st.me && st.mode === 'student' && ui.studentView === 'book';
+document.addEventListener('keydown', e => {
+  if(!inBook() || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if(document.querySelector('.grow-overlay')) return;
+  if(e.key === 'ArrowLeft'){ e.preventDefault(); fbTurn('app', 'prev'); }
+  else if(e.key === 'ArrowRight'){ e.preventDefault(); fbTurn('app', 'next'); }
+});
+let swipe = null;
+document.addEventListener('touchstart', e => {
+  const box = e.touches.length === 1 && e.target.closest('.fb-spread') && e.target.closest('[data-book]');
+  swipe = box ? { key:box.dataset.book, x:e.touches[0].clientX, y:e.touches[0].clientY } : null;
+}, { passive:true });
+document.addEventListener('touchend', e => {
+  if(!swipe) return;
+  const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y, key = swipe.key; swipe = null;
+  if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5){ e.preventDefault(); fbTurn(key, dx < 0 ? 'next' : 'prev'); }
+});
+// one page ↔ two pages: redraw every book on screen
+if(window.matchMedia) matchMedia(BOOK_WIDE).addEventListener('change', () => {
+  document.querySelectorAll('[data-book]').forEach(el => { const make = FB_VIEWS[el.dataset.book]; if(make) el.outerHTML = make(); });
 });
 
 /* live clock: only touch the clock text so typing is never interrupted */

@@ -239,7 +239,7 @@
         <h2 class="lp-h center">From your diary to your mug</h2>
         <ol class="shop-steps">
           <li><span class="shop-step-n">1</span><b>Write a diary a day</b><span>Every diary is +1 leaf. A teacher corrects it.</span></li>
-          <li><span class="shop-step-n">2</span><b>Harvest at 100 leaves</b><span>One rest day a week is free. Extra missed days drop a leaf.</span></li>
+          <li><span class="shop-step-n">2</span><b>Harvest at 100 leaves</b><span>Only a whole week without a diary drops a leaf.</span></li>
           <li><span class="shop-step-n">3</span><b>Pick your coffee</b><span>We pack it in Seoul and ship it to you. Free.</span></li>
         </ol>
       </div>
