@@ -108,14 +108,17 @@
     let tags = '';                                   // name tags go on top of every tree, so a tree in front never hides a name
     for (const [t, i] of order) {
       const [cx, cy] = at(t.x, t.y), w = TW * 1.18, h = w * 214 / 240, top = cy + 4 - h * .93, sel = o.sel === i;
-      out += `<g class="land-tree${sel ? ' sel' : ''}${t.mine ? ' mine' : ''}" data-act="landTree" data-v="${i}" role="button" tabindex="0" aria-label="${esc(t.name)}'s coffee tree, ${t.points} leaves">`;
+      // visitors (landing page) get trees without names: no tag, and nothing to tap
+      out += t.name ? `<g class="land-tree${sel ? ' sel' : ''}${t.mine ? ' mine' : ''}" data-act="landTree" data-v="${i}" role="button" tabindex="0" aria-label="${esc(t.name)}'s coffee tree, ${t.points} leaves">`
+                    : `<g class="land-tree anon" aria-label="A coffee tree, ${t.points} leaves">`;
       if (sel || t.mine) out += `<ellipse cx="${f(cx)}" cy="${f(cy + 2)}" rx="${f(TW * .4)}" ry="${f(TH * .36)}" fill="none" stroke="${sel ? '#FFF4DC' : '#E9B872'}" stroke-width="${sel ? 3 : 2}" stroke-dasharray="${sel ? '' : '6 4'}"/>`;
       // (renamed class: the page's .ctree size rules are for trees standing alone, not trees inside this picture)
       out += window.CoffeeTree ? CoffeeTree.svg(t.points, { ground: true, attrs: `x="${f(cx - w / 2)}" y="${f(top)}" width="${f(w)}" height="${f(h)}" preserveAspectRatio="xMidYMax meet"` })
         .replace('class="ctree', 'class="land-ctree') : '';
       if (t.season > 1) out += `<text x="${f(cx + w * .3)}" y="${f(top + 16)}" font-size="13" text-anchor="middle">☕</text>`;
       if (t.watered) out += `<path class="land-drop" d="M${f(cx - w * .32)} ${f(top + 6)} c3 5 5 8 5 11 a5 5 0 0 1 -10 0 c0 -3 2 -6 5 -11z" fill="#8FCBF2" stroke="#fff" stroke-width="1"/>`;
-      const label = (t.name || '').length > 11 ? t.name.slice(0, 10) + '…' : (t.name || '');
+      if (!t.name) { out += `</g>`; continue; }
+      const label = t.name.length > 11 ? t.name.slice(0, 10) + '…' : t.name;
       const tag = `${label}${t.teacher ? ' · 선생님' : ''}`, tw = Math.max(46, tag.length * 8.2 + 18);
       const bg = t.mine ? '#E9B872' : t.teacher ? '#6A3FD1' : 'rgba(43,29,21,.82)', fg = t.mine ? '#2B1D15' : '#FFF4DC';
       tags += `<g class="land-tag" data-act="landTree" data-v="${i}"><rect x="${f(cx - tw / 2)}" y="${f(cy + 10)}" width="${f(tw)}" height="20" rx="10" fill="${bg}"${sel ? ' stroke="#FFF4DC" stroke-width="2"' : ''}/>` +

@@ -3,7 +3,8 @@
    TIME_ZONES: [country, city, IANA time zone], grouped by country so "United States · New York" is easy to find.
    Anything missing is still in the "Other time zones" group, built from the browser's own list.
    Names must stay 40 characters or shorter (profiles.country). Time zone ids must be known to Postgres.
-   Exposes window.Places = { COUNTRIES_ALL, TIME_ZONES, countryOptions(cur, top), tzOptions(cur, country) }. */
+   Learners pick only a country; COUNTRY_TZ gives each country one representative time zone (countryPlaceOptions).
+   Exposes window.Places = { COUNTRIES_ALL, TIME_ZONES, COUNTRY_TZ, countryTz, countryOfTz, countryPlaceOptions, parsePlace, … }. */
 (function () {
   'use strict';
   const COUNTRIES_ALL = ['Afghanistan', 'Albania', 'Algeria', 'Andorra', 'Angola', 'Antigua & Barbuda', 'Argentina', 'Armenia', 'Australia', 'Austria',
@@ -93,8 +94,30 @@
     ['São Tomé & Príncipe', 'São Tomé', 'Africa/Sao_Tome'], ['Seychelles', 'Victoria', 'Indian/Mahe'], ['Sierra Leone', 'Freetown', 'Africa/Freetown'],
     ['Solomon Islands', 'Honiara', 'Pacific/Guadalcanal'], ['Somalia', 'Mogadishu', 'Africa/Mogadishu'], ['South Sudan', 'Juba', 'Africa/Juba'],
     ['St. Kitts & Nevis', 'Basseterre', 'America/St_Kitts'], ['St. Lucia', 'Castries', 'America/St_Lucia'], ['St. Vincent & Grenadines', 'Kingstown', 'America/St_Vincent'],
-    ['Togo', 'Lomé', 'Africa/Lome'], ['Tuvalu', 'Funafuti', 'Pacific/Funafuti'], ['Vanuatu', 'Port Vila', 'Pacific/Efate'], ['Vatican City', 'Vatican City', 'Europe/Vatican']
+    ['Togo', 'Lomé', 'Africa/Lome'], ['Tuvalu', 'Funafuti', 'Pacific/Funafuti'], ['Vanuatu', 'Port Vila', 'Pacific/Efate'], ['Vatican City', 'Vatican City', 'Europe/Vatican'],
+    // territories and islands, so learners there find their own place too
+    ['American Samoa', 'Pago Pago', 'Pacific/Pago_Pago'], ['Anguilla', 'The Valley', 'America/Anguilla'], ['Aruba', 'Oranjestad', 'America/Aruba'],
+    ['Bermuda', 'Hamilton', 'Atlantic/Bermuda'], ['British Virgin Islands', 'Road Town', 'America/Tortola'], ['Cayman Islands', 'George Town', 'America/Cayman'],
+    ['Cook Islands', 'Avarua', 'Pacific/Rarotonga'], ['Curaçao', 'Willemstad', 'America/Curacao'], ['Falkland Islands', 'Stanley', 'Atlantic/Stanley'],
+    ['Faroe Islands', 'Tórshavn', 'Atlantic/Faroe'], ['French Guiana', 'Cayenne', 'America/Cayenne'], ['French Polynesia', 'Papeete', 'Pacific/Tahiti'],
+    ['Gibraltar', 'Gibraltar', 'Europe/Gibraltar'], ['Greenland', 'Nuuk', 'America/Nuuk'], ['Guadeloupe', 'Basse-Terre', 'America/Guadeloupe'],
+    ['Guam', 'Hagåtña', 'Pacific/Guam'], ['Guernsey', 'St. Peter Port', 'Europe/Guernsey'], ['Isle of Man', 'Douglas', 'Europe/Isle_of_Man'],
+    ['Jersey', 'St. Helier', 'Europe/Jersey'], ['Martinique', 'Fort-de-France', 'America/Martinique'], ['Mayotte', 'Mamoudzou', 'Indian/Mayotte'],
+    ['New Caledonia', 'Nouméa', 'Pacific/Noumea'], ['Northern Mariana Islands', 'Saipan', 'Pacific/Saipan'], ['Réunion', 'Saint-Denis', 'Indian/Reunion'],
+    ['Turks & Caicos', 'Cockburn Town', 'America/Grand_Turk'], ['US Virgin Islands', 'Charlotte Amalie', 'America/St_Thomas'], ['Western Sahara', 'Laayoune', 'Africa/El_Aaiun']
   ];
+  const TERRITORIES = ['American Samoa', 'Anguilla', 'Aruba', 'Bermuda', 'British Virgin Islands', 'Cayman Islands', 'Cook Islands', 'Curaçao',
+    'Falkland Islands', 'Faroe Islands', 'French Guiana', 'French Polynesia', 'Gibraltar', 'Greenland', 'Guadeloupe', 'Guam', 'Guernsey', 'Isle of Man',
+    'Jersey', 'Martinique', 'Mayotte', 'New Caledonia', 'Northern Mariana Islands', 'Réunion', 'Turks & Caicos', 'US Virgin Islands', 'Western Sahara'];
+  TERRITORIES.forEach(t => { if (!COUNTRIES_ALL.includes(t)) COUNTRIES_ALL.push(t); });
+  COUNTRIES_ALL.sort((a, b) => a.localeCompare(b));
+  /* One country = one clock. Every learner in a country shares that country's representative time zone (the first one
+     listed above: the capital or the biggest city, e.g. United States → New York), so a country is never split in two. */
+  const COUNTRY_TZ = {};
+  TIME_ZONES.forEach(([c, , tz]) => { if (!COUNTRY_TZ[c]) COUNTRY_TZ[c] = tz; });
+  const countryTz = c => COUNTRY_TZ[c] || null;
+  // a time zone (from this device) → the country it belongs to, to suggest a country at sign-up
+  const countryOfTz = tz => { const z = TIME_ZONES.find(r => r[2] === tz); return z ? z[0] : null; };
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const offsets = {};
@@ -168,5 +191,16 @@
   }
   const parsePlace = v => { const i = String(v || '').indexOf('|'); return i < 0 ? null : { country: v.slice(0, i), timezone: v.slice(i + 1) }; };
 
-  window.Places = { COUNTRIES_ALL, TIME_ZONES, countryOptions, tzOptions, placeOptions, parsePlace };
+  /* One <select> of countries only: "United States (UTC-5)". value = "country|its representative time zone". */
+  function countryPlaceOptions(cur, top) {
+    top = (top || []).filter(c => COUNTRY_TZ[c]);
+    const val = c => `${c}|${COUNTRY_TZ[c]}`, sel = cur && COUNTRY_TZ[cur] ? val(cur) : '';
+    const lab = c => `${c}${offset(COUNTRY_TZ[c]) ? ` (${offset(COUNTRY_TZ[c])})` : ''}`;
+    const all = COUNTRIES_ALL.filter(c => COUNTRY_TZ[c]);
+    return `<option value="" ${sel ? '' : 'selected'} disabled>Choose your country</option>` +
+      `<optgroup label="Most Korean learners">${top.map(c => opt(val(c), lab(c), sel)).join('')}</optgroup>` +
+      `<optgroup label="All countries and places (A–Z)">${all.filter(c => !top.includes(c)).map(c => opt(val(c), lab(c), sel)).join('')}</optgroup>`;
+  }
+
+  window.Places = { COUNTRIES_ALL, TIME_ZONES, COUNTRY_TZ, countryTz, countryOfTz, countryOptions, tzOptions, placeOptions, countryPlaceOptions, parsePlace };
 })();

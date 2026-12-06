@@ -93,6 +93,10 @@ a{color:var(--accent-text)}
 input[type=text],input[type=url],input[type=email],input[type=tel],input[type=number],select,textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%;min-width:0}
 label{font-size:13px;color:var(--muted);font-weight:500}
 .field{display:grid;gap:4px;min-width:0}
+.label-like{font-size:13px;color:var(--muted);font-weight:500}
+.country-line{display:flex;gap:10px;align-items:flex-start;background:var(--sunk);border-radius:12px;padding:10px 12px}
+.country-pin{font-size:20px;line-height:1.2}
+.country-warn{color:var(--warn);background:var(--warn-soft);border-radius:8px;padding:6px 10px}
 
 /* sign-in */
 .login{max-width:460px;margin:24px auto 0;padding:32px 28px;gap:16px;text-align:center;justify-items:center}
@@ -1016,6 +1020,8 @@ body.on-landing header.top .btn:not(.primary):hover{background:var(--dark-raise)
 .land-spot:hover path:nth-child(2),.land-spot:focus path:nth-child(2){fill-opacity:.55;stroke-dasharray:none}
 .land-spot:focus,.land-tree:focus{outline:none}
 .land-tree,.land-tag{cursor:pointer}
+.land-tree.anon{cursor:default}
+.lp-farm-select{max-width:200px}
 .land-tree:hover .land-ctree,.land-tree:focus .land-ctree{filter:drop-shadow(0 0 6px rgb(255 244 220 / .9))}
 .land-tree .land-ctree .canopy{transform-origin:120px 196px}
 .land-tree.sel .land-ctree .canopy{animation:treesway 3.2s ease-in-out infinite}
@@ -1045,6 +1051,20 @@ body.on-landing header.top .btn:not(.primary):hover{background:var(--dark-raise)
 @media (max-width:860px){.farm-info{grid-template-columns:1fr}}
 @media (max-width:520px){.grower{grid-template-columns:36px minmax(0,1fr) auto}.grower-bar{display:none}.land-card{grid-template-columns:90px minmax(0,1fr)}.land-card-art .ctree{width:90px}}
 @media (prefers-reduced-motion:reduce){.land-drop,.land-tree.sel .land-ctree .canopy{animation:none}}
+/* "Choose your land" before the first diary */
+.land-first{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#E7F3DC;border:1.5px dashed #6FAE52;color:#2E5E34;border-radius:12px;padding:10px 14px}
+.plant-overlay{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:rgb(43 29 21 / .6);backdrop-filter:blur(4px);animation:fadein .25s ease both}
+.plant-card{width:min(980px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--surface);border-radius:20px;padding:clamp(16px,3vw,26px);box-shadow:var(--shadow-lift)}
+.plant-body{display:grid;gap:12px}
+.plant-body p{margin:0}
+.plant-title{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(22px,3vw,30px)}
+.plant-body .plus{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#6FAE52;color:#fff;font-weight:700;line-height:1}
+.plant-land .land-svg{min-width:560px}
+/* landing: visit a country's farm */
+.lp-farm{margin-top:18px;display:grid;gap:10px}
+.lp-farm-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.lp-farm-head h3{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(20px,2.4vw,26px)}
+.lp-farm-pick{display:flex;flex-wrap:wrap;gap:6px}
 /* Home: Coffee World teaser */
 .world-teaser{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;text-align:left;font:inherit;color:#FFF4DC;cursor:pointer;margin-top:16px;
   background:linear-gradient(110deg,#22160F,#3B2A1F 60%,#4E3424);border:0;transition:transform .15s,box-shadow .15s}

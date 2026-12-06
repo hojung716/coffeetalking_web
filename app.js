@@ -144,9 +144,16 @@ function countryOptions(cur){
   const list = [...COUNTRIES, ...COUNTRY_EXTRA]; if(cur && !list.includes(cur)) list.unshift(cur);
   return `<option value="" ${cur ? '' : 'selected'} disabled>Choose your country</option>` + list.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('');
 }
-// One <select> for country + time zone: "United States · New York (UTC-5)". Its value is "country|time zone".
-function placeSelect(id, change, country, tz){
-  return `<select id="${id}" ${change ? `data-change="${change}"` : ''} required>${Places.placeOptions(country, tz, [...COUNTRIES, 'South Korea'])}</select>`;
+// The country <select> at sign-up: one line per country ("United States (UTC-5)"), value "country|its time zone".
+// Each country has one representative clock (Places.COUNTRY_TZ), so a country is never split by time zone.
+function placeSelect(id, change, country){
+  return `<select id="${id}" ${change ? `data-change="${change}"` : ''} required>${Places.countryPlaceOptions(country, [...COUNTRIES, 'South Korea'])}</select>`;
+}
+// After sign-up the country is fixed (it decides which coffee farm you belong to): shown, never edited.
+function countryLine(){
+  return `<div class="country-line"><span class="country-pin" aria-hidden="true">📍</span>
+    <span><b>${esc(st.me.country || 'Not set')}</b> <span class="muted small">· your coffee farm and your day's clock</span><br>
+    <span class="small muted">Your time <b data-clock="local">${localTime(st.me.timezone)}</b> · Seoul <b data-clock="seoul">${localTime('Asia/Seoul')}</b></span></span></div>`;
 }
 // Time zone <select>: grouped by country ("United States · New York"), the learner's own country first.
 function tzOptions(cur, country){
@@ -659,6 +666,7 @@ function renderLanding(){
       <h2 class="lp-h center">Coffee trees are growing<br><span class="hl-dark">all over the world.</span></h2>
       <p class="lp-lede center">Every country has its own coffee farm. Learners plant a tree with their name on it and water it with a Korean diary. Spin the globe and see where coffee is growing today.</p>
       <div id="lpWorld">${lpWorld()}</div>
+      <div id="lpFarm" class="lp-farm">${lpFarm()}</div>
     </div>
   </section>
 
@@ -923,15 +931,17 @@ document.addEventListener('input', e => {
 function renderLogin(){ renderLanding(); }
 function renderOnboarding(){
   setChrome(false);
-  const tz = detectTz();
+  // suggest the country this device's clock belongs to
+  const guess = (st.me.country && st.me.country !== 'Other' ? st.me.country : null) || (Places.countryOfTz(detectTz()) || '');
   appColumn().innerHTML = `<section class="card login">
     <span class="eyebrow">Welcome · 환영해요</span>
     <h1 class="hero">Tell us a little about you</h1>
     <form id="onboardForm" class="stack">
       <div class="field"><label for="obName">Display name</label><input type="text" id="obName" maxlength="30" required value="${esc(st.me.display_name)}"></div>
-      <div class="field"><label for="obPlace">Where do you live? · 사는 곳</label>
-        ${placeSelect('obPlace', '', st.me.country, tz)}
-        <span class="small muted">This sets your country and your time zone (your day resets at midnight there). We picked it from this device. Change it if it's wrong.</span></div>
+      <div class="field"><label for="obPlace">Which country do you live in? · 사는 나라</label>
+        ${placeSelect('obPlace', '', guess)}
+        <span class="small muted">Your coffee tree grows on this country's farm, and your day resets at midnight on its clock. We picked it from this device.</span>
+        <span class="small country-warn">⚠️ <b>You can't change your country later</b>, so please check it.</span></div>
       <button class="btn primary big" type="submit">Start learning</button>
     </form></section>`;
 }
@@ -969,11 +979,7 @@ function weekDots(){
     h += `<div class="day"><span class="dot ${done ? 'done' : ''} ${i === 0 && !done ? 'today' : ''}">${+d.slice(8)}</span>${WD[weekday(d)]}</div>`; }
   return `<div class="week" aria-label="Last 7 days">${h}</div>`;
 }
-function tzSelect(){
-  return `<div class="field"><label for="tzSel">Where you live · 사는 곳</label>
-    ${placeSelect('tzSel', 'place', st.me.country, st.me.timezone)}</div>
-    <p class="small muted">Your time <b data-clock="local">${localTime(st.me.timezone)}</b> · Seoul <b data-clock="seoul">${localTime('Asia/Seoul')}</b></p>`;
-}
+function tzSelect(){ return countryLine(); }
 function sHome(){
   const t = todayStr(), w = todayWriting(), p = todayPrompt(), a = st.activity[t] || {}, s = streak();
   return `
@@ -1156,6 +1162,8 @@ function sDiary(){
       <div class="dtopic-change"><label class="small muted" for="dPrompt">Change topic</label>
         <select id="dPrompt" data-change="dPrompt">${promptOpts.map(x => `<option value="${esc(x)}" ${x === p ? 'selected' : ''}>${esc(x)}${promptEn(x) ? ` — ${esc(promptEn(x))}` : ''}</option>`).join('')}</select></div>
     </div>
+    ${needsLand() ? `<div class="land-first"><span>🌱 <b>First, choose your land.</b> Your coffee tree gets a spot with your name on the ${esc(myCountry())} farm, and this diary waters it.</span>
+      <button class="btn small" data-act="pickLand">Choose my spot</button></div>` : ''}
     ${todayWriting() ? `<p class="wx-hint">Try today's expression: <b>${esc(todayWriting().pattern)}</b> <span class="muted">(${esc(todayWriting().meaning)})</span></p>` : ''}
     ${diaryGuide('dText')}
     <div class="field"><label for="dText">Write about your day in Korean: what you did and how you felt. 3–6 sentences. Mistakes are welcome.</label>
@@ -1352,8 +1360,43 @@ async function loadWorld(force){
   if(!force && st.world && Date.now() - (st.worldAt || 0) < 5 * 60e3) return;
   try{ st.world = await q(sb.rpc('world_farms')); }
   catch(e){ console.warn('world_farms unavailable: run supabase/013_country_farms.sql', e); }
-  if(st.me){ try{ st.myPlot = await q(sb.from('farm_plots').select('country, x, y').eq('user_id', st.me.id).maybeSingle()); }catch(e){ st.myPlot = undefined; } }
+  await loadMyPlot();
   st.worldAt = Date.now();
+}
+// st.myPlot: my spot on my country's farm · null = no tree planted yet · undefined = farms not set up (013) or not loaded
+async function loadMyPlot(){
+  if(!sb || !st.me) return;
+  try{ st.myPlot = await q(sb.from('farm_plots').select('country, x, y').eq('user_id', st.me.id).maybeSingle()); }catch(e){ st.myPlot = undefined; }
+}
+const needsLand = () => st.myPlot === null && !!myCountry();
+
+/* "Choose your land": before the first diary is posted, the learner picks a spot on their country's farm.
+   Opens over the page (what they typed stays as it is); after planting, the diary they were posting goes out. */
+async function openPlantModal(){
+  closePlantModal();
+  const el = document.createElement('div');
+  el.className = 'plant-overlay';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Choose your land');
+  el.innerHTML = `<div class="plant-card"><div class="plant-body"><p class="loading">Walking over to the ${esc(myCountry())} farm…</p></div></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e => { if(e.target === el || e.target.closest('[data-close-plant]')){ ui.postAfterPlant = false; closePlantModal(); } });
+  await loadCountryFarm(myCountry(), true);
+  redrawPlantModal();
+}
+function closePlantModal(){ const el = document.querySelector('.plant-overlay'); if(el) el.remove(); }
+function redrawPlantModal(){
+  const body = document.querySelector('.plant-overlay .plant-body'); if(!body) return;
+  const name = myCountry(), f = st.farms && st.farms[name];
+  if(!f || f.error || !f.data){ body.innerHTML = `<p class="muted">The farm can't be opened right now.</p><button class="btn" data-close-plant>Close</button>`; return; }
+  const trees = f.data.trees || [];
+  body.innerHTML = `
+    <span class="eyebrow">Step 1 of 2 · 땅 고르기</span>
+    <h2 class="plant-title">Choose your land on the ${esc(name)} farm 🌱</h2>
+    <p class="muted">Tap a free spot <span class="plus">+</span>. Your coffee tree grows there with your name on it, and every diary you write waters it.${ui.postAfterPlant ? ' Your diary is posted right after.' : ''}</p>
+    <div class="land-wrap plant-land">${CountryLand.svg({ country:name, trees, hour:countryHour(name), planting:true, sel:null })}</div>
+    <div class="row between"><span class="small muted">${trees.length ? `${num(trees.length)} neighbour${trees.length === 1 ? '' : 's'} already growing here.` : 'You are the very first! Pick any spot you like.'} You can move your tree later.</span>
+      <button class="btn" data-close-plant>Not now</button></div>`;
+  const w = body.querySelector('.land-wrap'); if(w && w.scrollWidth > w.clientWidth) w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2;
 }
 async function loadCountryFarm(name, force){
   if(!sb || !st.me || !name) return;
@@ -1406,6 +1449,38 @@ function showCountry(key, name, fly){
   const p = document.getElementById(key === 'world' ? 'worldPanel' : 'lpWorldPanel');
   if(p) p.innerHTML = worldPanel(name, key);
   if(key === 'world'){ redrawFarm(); loadCountryFarm(name).then(redrawFarm); }
+  else { redrawLpFarm(); loadPublicFarm(name).then(redrawLpFarm); }
+}
+/* Landing: visitors walk around any country's farm. Trees and their sizes only, never names (country_farm_public, 014). */
+async function loadPublicFarm(name){
+  if(!sb || !name) return;
+  st.pubFarms = st.pubFarms || {};
+  const c = st.pubFarms[name];
+  if(c && (c.loading || (c.data && Date.now() - c.at < 60e3))) return;
+  st.pubFarms[name] = { loading:true };
+  try{ st.pubFarms[name] = { data:await q(sb.rpc('country_farm_public', { p_country:name })), at:Date.now() }; }
+  catch(e){ console.warn('country_farm_public unavailable: run supabase/014_fixed_country_and_public_farms.sql', e); st.pubFarms[name] = { error:true, at:Date.now() }; }
+}
+function lpFarm(){
+  const name = ui.lpWorldSel; if(!name) return '';
+  const f = st.pubFarms && st.pubFarms[name];
+  if(!f) loadPublicFarm(name).then(redrawLpFarm);   // first visit: fetch it, then draw again (only once)
+  const trees = f && f.data ? f.data.trees || [] : [];
+  const lv = CountryLand.level(trees.length), clock = countryClock(name);
+  const all = Places.COUNTRIES_ALL.filter(c => Places.countryTz(c));
+  return `<div class="lp-farm-head">
+      <h3>🏡 ${esc(name)} coffee farm</h3>
+      <span class="row">${clock ? `<span class="chip">🕐 ${esc(clock)} there</span>` : ''}<span class="chip streak">${num(trees.length)} tree${trees.length === 1 ? '' : 's'} · Lv ${lv.n}</span>
+        <select class="lp-farm-select" data-change="lpFarmPick" aria-label="Visit another country's farm">${all.map(c => `<option${c === name ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></span>
+    </div>
+    <div class="land-wrap">${CountryLand.svg({ country:name, trees:trees.map(t => Object.assign({ name:'' }, t)), hour:countryHour(name), planting:false, sel:null })}</div>
+    <p class="small muted">${trees.length ? `Every tree here belongs to a learner in ${esc(name)} and grows one leaf with every Korean diary. Names show once you join.`
+      : `No tree here yet. <b>Be the first coffee grower in ${esc(name)}!</b>`} <button class="linkish" data-act="lpTrialGo">Plant my tree →</button></p>`;
+}
+function redrawLpFarm(){
+  const el = document.getElementById('lpFarm'); if(!el) return;
+  el.innerHTML = lpFarm();
+  const w = el.querySelector('.land-wrap'); if(w && w.scrollWidth > w.clientWidth) w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2;
 }
 function redrawFarm(){ const el = document.getElementById('worldFarm'); if(el){ el.innerHTML = farmSection(ui.worldSel); centerLand(); } }
 // on a narrow screen the field scrolls sideways: start in the middle, where most trees are
@@ -1432,7 +1507,7 @@ function worldPanel(name, key = 'world'){
        ${c.watering ? '<p class="wp-water">💧 Someone here watered their tree in the last 24 hours.</p>' : ''}`;
   const cta = key === 'world'
     ? `<button class="btn primary small" data-act="worldVisit">${mine && st.myPlot === null ? '🌱 Plant my tree here ↓' : `Visit the ${esc(name)} farm ↓`}</button>`
-    : '<p class="small muted">Join to visit every farm and plant your own named tree.</p>';
+    : '<p class="small muted">Its farm is open below ↓ Join to plant your own named tree.</p>';
   return head + body + cta;
 }
 function sWorld(){
@@ -1479,7 +1554,7 @@ function farmSection(name){
     : ui.farmMove
     ? `<div class="farm-banner plant"><span>Tap a free spot <span class="plus">+</span> to move your tree there.</span><button class="btn small" data-act="farmMove">Cancel</button></div>`
     : `<div class="farm-banner mine"><span>🌳 <b>Your tree is growing here</b> · ${trees[meIdx].points} leaves</span>
-        <span class="row"><button class="btn small" data-act="worldInvite">✉️ Invite a friend to plant next to you</button><button class="btn small" data-act="farmMove">Move my tree</button><button class="linkish small" data-act="farmRemove">Take it out</button></span></div>`;
+        <span class="row"><button class="btn small" data-act="worldInvite">✉️ Invite a friend to plant next to you</button><button class="btn small" data-act="farmMove">Move my tree</button></span></div>`;
   return `<section class="card farm-sec" id="farmSec">
     <div class="row between farm-head"><h2>${esc(name)} coffee farm <span class="ko-sub">커피 농장</span></h2>
       <span class="row">${clock ? `<span class="chip">🕐 ${esc(clock)} there</span>` : ''}<span class="chip streak">Lv ${lv.n} · ${esc(lv.name)}</span></span></div>
@@ -1532,6 +1607,8 @@ function worldTeaser(){
 // Landing: the same globe for visitors (counts only, no names)
 function lpWorld(){
   const w = st.world, W = w && w.world;
+  // a visitor first sees the farm of the country their device is in (or the biggest farm)
+  if(ui.lpWorldSel == null) ui.lpWorldSel = Places.countryOfTz(detectTz()) || ((w && w.countries.slice().sort((a, b) => b.trees - a.trees)[0]) || {}).country || 'South Korea';
   return `<div class="lp-world">
     <div class="lp-world-globe">${globeSlot('lp')}<p class="globe-help">Drag to spin · tap a country</p></div>
     <div class="lp-world-side">
@@ -1543,7 +1620,7 @@ function lpWorld(){
     </div>
   </div>`;
 }
-function updateLpWorld(){ const el = document.getElementById('lpWorld'); if(el){ el.innerHTML = lpWorld(); mountGlobes(); } }
+function updateLpWorld(){ const el = document.getElementById('lpWorld'); if(el){ el.innerHTML = lpWorld(); mountGlobes(); redrawLpFarm(); } }
 /* Landing: what a harvest turns into — your own diary book and a farm that keeps growing. */
 function harvestRewardStrip(){
   if(!window.CoffeeFarm || !window.CoffeeTree) return '';
@@ -1925,7 +2002,7 @@ function sMe(){
   </div>
   <section class="card"><h2>Profile</h2>
     <div class="grid2"><div class="field"><label for="pfName">Display name</label><input type="text" id="pfName" maxlength="30" value="${esc(st.me.display_name)}"></div>
-    <div class="field"><label for="pfPlace">Where you live · 사는 곳</label>${placeSelect('pfPlace', '', st.me.country, st.me.timezone)}</div></div>
+    <div class="field"><span class="label-like">Country · 나라</span>${countryLine()}<span class="small muted">Your country was set when you joined and can't be changed.</span></div></div>
     <div><button class="btn small" data-act="saveProfile">Save profile</button></div></section>
   ${'email_corrections' in st.me ? `<section class="card"><h2>Email <span class="ko-sub">이메일 알림</span></h2>
     <label class="row"><input type="checkbox" data-change="emailPref" ${st.me.email_corrections ? 'checked' : ''}>
@@ -2349,6 +2426,9 @@ const actions = {
   async postDiary(){
     const text = document.getElementById('dText').value.trim();
     if(!text) return toast('Write at least one sentence first.');
+    // no land yet: choose a spot on the country's farm first, then this diary goes out (plantHere carries on)
+    if(st.myPlot === undefined) await loadMyPlot();
+    if(needsLand()){ ui.postAfterPlant = true; await openPlantModal(); return 'noRender'; }
     const was = isDone(todayStr());
     const treeBefore = treeSim();
     const row = { prompt: document.getElementById('dPrompt').value, body: text };
@@ -2364,6 +2444,9 @@ const actions = {
     }
     ui.diaryVis = null;
     clearTrial(); ui.feedTab = 'mine'; ui.diaryPrompt = null; await refresh('feed', 'mine');
+    // my tree just grew (private diaries count too): the globe and my farm show it next time they are drawn
+    if(st.farms) delete st.farms[myCountry()];
+    loadWorld(true).then(refreshGlobes);
     const treeAfter = treeSim();
     if(treeBefore && treeAfter && (treeAfter.points !== treeBefore.points || treeAfter.harvests.length > treeBefore.harvests.length))
       showTreeGrowth(treeBefore, treeAfter);   // watering moment: the tree grows (or is harvested) on screen
@@ -2391,24 +2474,21 @@ const actions = {
     const [x, y] = v.split(',').map(Number), name = myCountry(), moving = !!st.myPlot;
     try{ await q(sb.rpc('plant_my_tree', { p_x:x, p_y:y })); }
     catch(e){
-      if(/spot_taken/.test(e.message || '')){ toast('Someone just planted there. Pick another spot!'); await loadCountryFarm(name, true); redrawFarm(); return 'noRender'; }
+      if(/spot_taken/.test(e.message || '')){ toast('Someone just planted there. Pick another spot!'); await loadCountryFarm(name, true); redrawFarm(); redrawPlantModal(); return 'noRender'; }
       throw e;
     }
     ui.farmMove = false; ui.landSel = null;
     await Promise.all([loadCountryFarm(name, true), loadWorld(true)]);
     refreshGlobes(); redrawFarm(); showCountry('world', name);
     toast(moving ? '🌳 Your tree has a new spot.' : `🌱 Your coffee tree is planted on the ${name} farm! Every diary makes it grow.`);
+    if(document.querySelector('.plant-overlay')){            // chosen from "Choose your land"
+      closePlantModal();
+      if(ui.postAfterPlant){ ui.postAfterPlant = false; return actions.postDiary(); }   // …and now the diary goes out
+      rerenderKeep();
+    }
     return 'noRender';
   },
-  async farmRemove(){
-    if(!confirm('Take your tree out of the farm? Your leaves and diaries stay. You can plant it again any time.')) return 'noRender';
-    await q(sb.rpc('remove_my_tree'));
-    ui.farmMove = false; ui.landSel = null;
-    await Promise.all([loadCountryFarm(myCountry(), true), loadWorld(true)]);
-    refreshGlobes(); redrawFarm(); showCountry('world', myCountry());
-    toast('Your tree was taken out. Plant it again whenever you like.');
-    return 'noRender';
-  },
+  pickLand(){ ui.postAfterPlant = false; openPlantModal(); return 'noRender'; },
   async worldInvite(){
     const url = location.origin + location.pathname;
     const text = `I write a short Korean diary every day on coffeetalking and grow a coffee tree with my name on the ${myCountry() || 'my country'} farm. Come plant yours next to mine! ☕🌱`;
@@ -2482,10 +2562,8 @@ const actions = {
   async readAll(){ await q(sb.from('notifications').update({ read:true }).eq('user_id', st.me.id).eq('read', false)); await refresh('mine'); },
   async saveProfile(){
     const name = document.getElementById('pfName').value.trim(); if(!name) return toast('Enter a display name.');
-    const place = Places.parsePlace(document.getElementById('pfPlace').value); if(!place) return toast('Choose where you live.');
-    const tzChanged = place.timezone !== st.me.timezone;
-    st.me = await q(sb.from('profiles').update({ display_name:name, country:place.country, timezone:place.timezone }).eq('id', st.me.id).select().single());
-    await refresh(...(tzChanged ? ['feed', 'mine'] : ['feed'])); toast('Profile saved.');
+    st.me = await q(sb.from('profiles').update({ display_name:name }).eq('id', st.me.id).select().single());   // the country is fixed
+    await refresh('feed'); toast('Profile saved.');
   },
   // admin: diaries
   reviewOne(v){ ui.adminDiary = +v; ui.adminView = 'review'; window.scrollTo(0, 0); },
@@ -2641,10 +2719,7 @@ document.addEventListener('change', async e => {
       const ko = document.getElementById('dTopicKo'), en = document.getElementById('dTopicEn');
       if(ko) ko.textContent = el.value; if(en) en.textContent = promptEn(el.value);
       return; }
-    if(k === 'place'){   // Home: country + time zone in one go
-      const place = Places.parsePlace(el.value); if(!place) return;
-      st.me = await q(sb.from('profiles').update({ country:place.country, timezone:place.timezone }).eq('id', st.me.id).select().single());
-      ui.pick = null; ui.said = false; await refresh('mine'); render(); toast(`Saved. Your day now resets at midnight in ${el.selectedOptions[0] ? el.selectedOptions[0].textContent : place.timezone}.`); return; }
+    if(k === 'lpFarmPick'){ showCountry('lp', el.value, true); return; }   // landing: visit another country's farm
     if(k === 'cal'){
       if(el.value) await q(sb.from('sentence_calendar').upsert({ day:el.dataset.d, expression_id:+el.value }));
       else await q(sb.from('sentence_calendar').delete().eq('day', el.dataset.d));

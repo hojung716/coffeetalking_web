@@ -37,7 +37,14 @@
     'Thailand':[101,15.1],'Timor-Leste':[125.7,-8.9],'Togo':[0.8,8.6],'Tonga':[-175.2,-21.2],'Trinidad & Tobago':[-61.2,10.7],'Tunisia':[9.5,34],
     'Turkey':[35.2,39],'Turkmenistan':[59.6,39],'Tuvalu':[179.2,-7.1],'Uganda':[32.3,1.4],'Ukraine':[31.2,49],'United Arab Emirates':[54,24],
     'United Kingdom':[-2,54],'United States':[-98.5,39.5],'Uruguay':[-56,-32.8],'Uzbekistan':[64.6,41.4],'Vanuatu':[166.9,-15.4],
-    'Vatican City':[12.45,41.9],'Venezuela':[-66.6,7],'Vietnam':[106,16],'Yemen':[48.5,15.6],'Zambia':[27.8,-13.1],'Zimbabwe':[29.2,-19]
+    'Vatican City':[12.45,41.9],'Venezuela':[-66.6,7],'Vietnam':[106,16],'Yemen':[48.5,15.6],'Zambia':[27.8,-13.1],'Zimbabwe':[29.2,-19],
+    // territories and islands
+    'American Samoa':[-170.7,-14.3],'Anguilla':[-63.05,18.22],'Aruba':[-69.97,12.52],'Bermuda':[-64.75,32.3],'British Virgin Islands':[-64.6,18.42],
+    'Cayman Islands':[-81.25,19.3],'Cook Islands':[-159.78,-21.23],'Curaçao':[-68.99,12.17],'Falkland Islands':[-59.5,-51.75],'Faroe Islands':[-6.9,62],
+    'French Guiana':[-53.1,3.9],'French Polynesia':[-149.4,-17.65],'Gibraltar':[-5.35,36.14],'Greenland':[-42,72],'Guadeloupe':[-61.55,16.25],
+    'Guam':[144.79,13.44],'Guernsey':[-2.58,49.45],'Isle of Man':[-4.5,54.2],'Jersey':[-2.13,49.21],'Martinique':[-61,14.64],'Mayotte':[45.15,-12.8],
+    'New Caledonia':[165.6,-21.3],'Northern Mariana Islands':[145.7,15.2],'Réunion':[55.5,-21.1],'Turks & Caicos':[-71.8,21.8],
+    'US Virgin Islands':[-64.9,18.34],'Western Sahara':[-12.9,24.2]
   };
   window.CountryGeo = { POS, pos: name => POS[name] || null };
 })();
