@@ -999,37 +999,52 @@ body.on-landing header.top .btn:not(.primary):hover{background:var(--dark-raise)
 .world-hero .chip{background:rgb(255 244 220 / .12);color:#FFF4DC}
 .world-hero .chip.streak{background:var(--crema);color:var(--ink)}
 .world-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:16px}
-/* league */
-.league{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.league-row{width:100%;display:grid;grid-template-columns:44px minmax(0,1.4fr) minmax(0,1fr) 46px;align-items:center;gap:10px;font:inherit;color:var(--ink);text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 12px;cursor:pointer;transition:transform .15s,border-color .15s}
-.league-row:hover{border-color:var(--crema);transform:translateX(2px)}
-.league li.me .league-row{background:var(--crema-soft);border-color:var(--crema)}
-.lg-rank{font-family:var(--display);font-size:18px;text-align:center}
-.lg-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lg-bar{height:8px;background:var(--sunk);border-radius:999px;overflow:hidden}
-.lg-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#7DBA5C,#2E7A40)}
-.lg-score{font-family:var(--display);font-size:17px;text-align:right;font-variant-numeric:tabular-nums;color:var(--accent)}
-.almost{display:grid;gap:8px}
-.almost-list{display:flex;flex-wrap:wrap;gap:6px}
-/* tree comparison */
-.compare-trees{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;align-items:end}
-.ct-col{margin:0;display:grid;justify-items:center;gap:4px;text-align:center;padding:10px 6px 8px;border-radius:14px;background:var(--bg)}
-.ct-col.me{background:var(--crema-soft);box-shadow:inset 0 0 0 1.5px var(--crema)}
-.ct-art{width:100%;max-width:120px;aspect-ratio:240/264;display:grid;align-items:end}
-.ct-art .ctree{width:100%;height:auto}
-.ct-col figcaption{display:grid;gap:0;line-height:1.3}
-.ct-col figcaption b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
-.ct-col figcaption span{font-size:11px;color:var(--muted)}
-.ct-col .ct-leaves{font-family:var(--display);font-size:17px;color:var(--accent)}
-.league-card,.compare-card{align-content:start}
-.compare-card h2,.league-card h2{margin:0}
-.leaf-hist{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;height:90px;align-items:end;margin-top:26px}
-.lh-col{position:relative;height:100%;display:flex;align-items:flex-end}
-.lh-bar{display:block;width:100%;border-radius:6px 6px 2px 2px;background:#D9C6AE;transition:height .5s}
-.lh-col.me .lh-bar{background:linear-gradient(180deg,#E9B872,#C58B3E)}
-.lh-col i{position:absolute;top:-2px;left:50%;transform:translate(-50%,-100%);font-style:normal;font-size:11px;font-weight:700;color:var(--crema-ink);background:var(--crema);border-radius:999px;padding:1px 7px;white-space:nowrap}
-.lh-axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
-.compare-note{margin:0;font-size:14px}
+.wp-clock{font-size:13px;color:var(--dark-muted)}
+.wp-tree .ctree{width:84px}
+/* a country's coffee farm */
+.farm-sec{margin-top:16px;align-content:start}
+.farm-head h2{margin:0}
+.farm-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-radius:12px;padding:10px 14px;font-size:15px}
+.farm-banner.plant{background:#E7F3DC;border:1.5px dashed #6FAE52;color:#2E5E34}
+.farm-banner.mine{background:var(--crema-soft);border:1px solid var(--crema)}
+.farm-banner.visit{background:var(--sunk)}
+.farm-banner .plus{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#6FAE52;color:#fff;font-weight:700;line-height:1}
+.land-wrap{overflow-x:auto;border-radius:16px;background:#CFE3EC;-webkit-overflow-scrolling:touch;box-shadow:inset 0 0 0 1px rgb(43 29 21 / .06)}
+.land-svg{display:block;width:100%;height:auto;min-width:640px}
+.land-svg .land-ctree{overflow:visible}
+.land-spot{cursor:pointer}
+.land-spot:hover path:nth-child(2),.land-spot:focus path:nth-child(2){fill-opacity:.55;stroke-dasharray:none}
+.land-spot:focus,.land-tree:focus{outline:none}
+.land-tree,.land-tag{cursor:pointer}
+.land-tree:hover .land-ctree,.land-tree:focus .land-ctree{filter:drop-shadow(0 0 6px rgb(255 244 220 / .9))}
+.land-tree .land-ctree .canopy{transform-origin:120px 196px}
+.land-tree.sel .land-ctree .canopy{animation:treesway 3.2s ease-in-out infinite}
+.land-drop{animation:landdrop 1.6s ease-in infinite}
+@keyframes landdrop{0%{transform:translateY(-6px);opacity:0}30%{opacity:1}100%{transform:translateY(10px);opacity:0}}
+.land-level{margin:0}
+.farm-info{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:start}
+.land-card{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;background:var(--bg);border-radius:14px;padding:14px}
+.land-card.empty{grid-template-columns:1fr;min-height:120px;place-items:center;text-align:center}
+.land-card-art .ctree{width:120px}
+.land-card-text{display:grid;gap:4px}
+.land-card-text p{margin:0}
+.land-card-name{font-family:var(--display);font-weight:400;font-size:22px}
+.land-card-stage{color:var(--accent);font-weight:500}
+.growers{display:grid;gap:8px;align-content:start}
+.grower-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:360px;overflow:auto}
+.grower{width:100%;display:grid;grid-template-columns:40px minmax(0,1fr) minmax(0,.8fr) auto;align-items:center;gap:10px;font:inherit;color:var(--ink);text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:6px 12px 6px 6px;cursor:pointer;transition:border-color .15s,background .15s}
+.grower:hover{border-color:var(--crema)}
+.grower.on{border-color:var(--accent);background:var(--accent-soft)}
+.grower.mine{background:var(--crema-soft)}
+.grower-art .ctree{width:40px}
+.grower-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grower-bar{height:7px;background:var(--sunk);border-radius:999px;overflow:hidden}
+.grower-bar span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#7DBA5C,#2E7A40)}
+.grower-num{font-family:var(--display);color:var(--accent);white-space:nowrap}
+.grower-num small{font-family:var(--body);font-size:11px;color:var(--good);font-weight:700}
+@media (max-width:860px){.farm-info{grid-template-columns:1fr}}
+@media (max-width:520px){.grower{grid-template-columns:36px minmax(0,1fr) auto}.grower-bar{display:none}.land-card{grid-template-columns:90px minmax(0,1fr)}.land-card-art .ctree{width:90px}}
+@media (prefers-reduced-motion:reduce){.land-drop,.land-tree.sel .land-ctree .canopy{animation:none}}
 /* Home: Coffee World teaser */
 .world-teaser{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;text-align:left;font:inherit;color:#FFF4DC;cursor:pointer;margin-top:16px;
   background:linear-gradient(110deg,#22160F,#3B2A1F 60%,#4E3424);border:0;transition:transform .15s,box-shadow .15s}
@@ -1048,10 +1063,6 @@ body.on-landing header.top .btn:not(.primary):hover{background:var(--dark-raise)
 .lp-world-first{display:grid;gap:4px;background:rgb(125 186 92 / .12);border:1px dashed rgb(125 186 92 / .5);border-radius:14px;padding:14px}
 .lp-world-first b{font-family:var(--display);font-weight:400;font-size:20px;color:#FFF4DC}
 .lp-world-first span{color:var(--dark-muted)}
-.lp-podium{display:grid;gap:6px}
-.lp-podium .eyebrow{color:var(--crema)}
-.league.mini .league-row{grid-template-columns:40px minmax(0,1fr) 46px;background:rgb(255 244 220 / .06);border-color:rgb(233 184 114 / .2);color:#FFF4DC}
-.league.mini .lg-score{color:var(--crema)}
 .lp-world .btn.cta{justify-self:start}
 @media (max-width:860px){
   .world-hero,.lp-world{grid-template-columns:1fr}

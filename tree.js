@@ -64,9 +64,11 @@
 
   /* ---------- drawing ---------- */
   // Coffee leaf: long, pointed at both ends, glossy, with a midrib.
+  // Glossy coffee leaf: a lit upper half, a darker edge and a pale midrib, so the crown has depth.
   const leaf = (x, y, rot, s, fill) =>
-    `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(rot)})"><path d="M0 0Q${f(s * 0.5)} ${f(-s * 0.36)} ${f(s)} 0Q${f(s * 0.5)} ${f(s * 0.36)} 0 0Z" fill="${fill}"/>` +
-    `<path d="M${f(s * 0.08)} 0H${f(s * 0.9)}" stroke="#fff" stroke-opacity=".32" stroke-width=".8"/></g>`;
+    `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(rot)})"><path d="M0 0Q${f(s * 0.5)} ${f(-s * 0.36)} ${f(s)} 0Q${f(s * 0.5)} ${f(s * 0.36)} 0 0Z" fill="${fill}" stroke="#1E3A22" stroke-opacity=".28" stroke-width=".7"/>` +
+    `<path d="M${f(s * 0.06)} 0Q${f(s * 0.5)} ${f(-s * 0.3)} ${f(s * 0.94)} 0Z" fill="#fff" opacity=".13"/>` +
+    `<path d="M${f(s * 0.08)} 0H${f(s * 0.9)}" stroke="#fff" stroke-opacity=".38" stroke-width=".8"/></g>`;
   // Coffee blossom cluster: a few white five-pointed stars.
   const blossom = (x, y, k) => `<g transform="translate(${f(x)} ${f(y)})">${[0, 1, 2].slice(0, 2 + (k % 2)).map(j => {
       const dx = (j - 1) * 3.4, dy = j % 2 ? -2.4 : 1;
@@ -96,7 +98,10 @@
     const trunkH = 40 + 138 * g, w = 4 + 9 * g, topY = G - trunkH;
     out.push({ key: 'trunk', svg:
       `<path d="M${f(CX - w / 2)} ${G} C ${f(CX - w / 2)} ${f(G - trunkH * 0.45)}, ${f(CX - w * 0.2)} ${f(G - trunkH * 0.85)}, ${CX - 1} ${f(topY)} L ${CX + 1} ${f(topY)} ` +
-      `C ${f(CX + w * 0.2)} ${f(G - trunkH * 0.85)}, ${f(CX + w / 2)} ${f(G - trunkH * 0.45)}, ${f(CX + w / 2)} ${G} Z" fill="${wood}"/>` });
+      `C ${f(CX + w * 0.2)} ${f(G - trunkH * 0.85)}, ${f(CX + w / 2)} ${f(G - trunkH * 0.45)}, ${f(CX + w / 2)} ${G} Z" fill="${wood}"/>` +
+      // light on the left of the trunk, bark lines
+      `<path d="M${f(CX - w * .32)} ${G - 2} C ${f(CX - w * .3)} ${f(G - trunkH * .45)}, ${f(CX - w * .12)} ${f(G - trunkH * .8)}, ${CX - .5} ${f(topY + 6)}" stroke="#fff" stroke-opacity=".16" stroke-width="${f(Math.max(1, w * .18))}" fill="none" stroke-linecap="round"/>` +
+      (p >= 14 ? [0.25, 0.5, 0.72].map(u => `<path d="M${f(CX - w * .22)} ${f(G - trunkH * u)} q${f(w * .2)} -3 ${f(w * .42)} 0" stroke="#000" stroke-opacity=".14" stroke-width=".9" fill="none"/>`).join('') : '') });
 
     // Tiers of opposite branches, spreading almost sideways and drooping a little at the tips.
     const tiers = Math.min(6, Math.max(1, Math.floor((p - 3) / 5) + 1));
@@ -153,7 +158,11 @@
     leaf(CX - 34 + i * 13 + rnd(i + 900) * 4, 191 + rnd(i + 950) * 3, -10 + rnd(i + 990) * 40 - 20, 9, i % 2 ? '#8C6A3B' : '#A07A41')).join('');
 
   // Planted in the ground (the farm) instead of in a coffee cup.
-  const MOUND = `<ellipse cx="${CX}" cy="${G + 3}" rx="48" ry="10" fill="#6E4A31"/><ellipse cx="${CX}" cy="${G}" rx="38" ry="6" fill="#8A6040"/>`;
+  // a soft shadow, a mound of soil with a few pebbles, and grass tufts around it
+  const MOUND = `<ellipse cx="${CX}" cy="${G + 8}" rx="62" ry="9" fill="#000" opacity=".14"/>` +
+    `<ellipse cx="${CX}" cy="${G + 3}" rx="48" ry="10" fill="#6E4A31"/><ellipse cx="${CX}" cy="${G}" rx="38" ry="6" fill="#8A6040"/>` +
+    `<ellipse cx="${CX - 18}" cy="${G + 1}" rx="3" ry="1.6" fill="#B08560"/><ellipse cx="${CX + 21}" cy="${G + 3}" rx="2.4" ry="1.3" fill="#B08560"/><ellipse cx="${CX + 6}" cy="${G - 2}" rx="1.8" ry="1" fill="#B08560"/>` +
+    [[-46, 6], [-38, 9], [40, 8], [47, 5]].map(([dx, dy]) => `<path d="M${CX + dx - 5} ${G + dy} l2.5 -9 l2.5 9 l2.5 -12 l2.5 12 l2.5 -8 l1.5 8" fill="#5E9A4C" stroke="#467F38" stroke-width=".8" stroke-linejoin="round"/>`).join('');
 
   /* svg(points, { thirsty, fallen, prevPoints, wood, sway, ground, attrs })
      prevPoints marks new pieces so they pop in. ground: plant it in soil, not in a cup. attrs: extra attributes for the <svg> tag. */

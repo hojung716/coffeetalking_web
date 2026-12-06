@@ -657,7 +657,7 @@ function renderLanding(){
     <div class="lp-inner">
       <span class="lp-kicker dark lp-center-k">Coffee World · 커피 월드</span>
       <h2 class="lp-h center">Coffee trees are growing<br><span class="hl-dark">all over the world.</span></h2>
-      <p class="lp-lede center">Every glowing country is a place where learners water a coffee tree with a Korean diary. Spin the globe. Which country writes the most this week?</p>
+      <p class="lp-lede center">Every country has its own coffee farm. Learners plant a tree with their name on it and water it with a Korean diary. Spin the globe and see where coffee is growing today.</p>
       <div id="lpWorld">${lpWorld()}</div>
     </div>
   </section>
@@ -954,7 +954,7 @@ function render(){
   const v = st.mode === 'student' ? ui.studentView : ui.adminView;
   const views = {home:sHome, today:sToday, diary:sDiary, farm:sFarm, book:sBook, world:sWorld, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, orders:aOrders, members:aMembers};
   appColumn().innerHTML = (views[v] || sHome)();
-  mountGlobes();
+  mountGlobes(); centerLand();
   updateGuide();
 }
 // Keep what the admin typed when the page redraws (subtitle rows live in ui.subDraft instead).
@@ -1343,42 +1343,51 @@ function lpBookDemo(){
     aria:"An example learner's Korean diary book", hint:'Tap a page or swipe to turn it. This is an example book; real diaries are never shown here.' });
 }
 
-/* ---------- Coffee World: the globe, this week's country league and the coffee tree comparison ----------
-   Data comes from world_stats() (supabase/012_private_diaries_and_world.sql): totals and averages per country,
-   never names or diary text. A country shows numbers only once it has `min_learners` learners. */
+/* ---------- Coffee World: the globe and every country's coffee farm ----------
+   world_farms()  (supabase/013_country_farms.sql): per country, how many trees are planted and how big they are. No names.
+   country_farm() (signed-in members only): the trees planted in one country, with their planters' display names.
+   Planting is each learner's own choice, so only people who planted a tree show up on a farm. */
 async function loadWorld(force){
   if(!sb) return;
   if(!force && st.world && Date.now() - (st.worldAt || 0) < 5 * 60e3) return;
-  try{ st.world = await q(sb.rpc('world_stats')); }
-  catch(e){ console.warn('world_stats unavailable: run supabase/012_private_diaries_and_world.sql', e); }
+  try{ st.world = await q(sb.rpc('world_farms')); }
+  catch(e){ console.warn('world_farms unavailable: run supabase/013_country_farms.sql', e); }
+  if(st.me){ try{ st.myPlot = await q(sb.from('farm_plots').select('country, x, y').eq('user_id', st.me.id).maybeSingle()); }catch(e){ st.myPlot = undefined; } }
   st.worldAt = Date.now();
 }
-// This week's league: countries with enough learners, best score first (score = diaries this week ÷ active learners)
-function league(w = st.world){
-  if(!w) return [];
-  return w.countries.filter(c => c.shown && c.score != null)
-    .sort((a, b) => b.score - a.score || b.week_diaries - a.week_diaries || a.country.localeCompare(b.country))
-    .map((c, i) => Object.assign({ rank:i + 1 }, c));
+async function loadCountryFarm(name, force){
+  if(!sb || !st.me || !name) return;
+  st.farms = st.farms || {};
+  const c = st.farms[name];
+  if(!force && c && (c.loading || (c.data && Date.now() - c.at < 60e3))) return;
+  st.farms[name] = Object.assign({}, c, { loading:true });
+  try{ st.farms[name] = { data:await q(sb.rpc('country_farm', { p_country:name })), at:Date.now() }; }
+  catch(e){ console.warn('country_farm unavailable', e); st.farms[name] = { error:true, at:Date.now() }; }
 }
-const worldRanks = w => Object.fromEntries(league(w).map(c => [c.country, c.rank]));
 const worldCountry = (name, w = st.world) => (w && name && w.countries.find(c => c.country === name)) || null;
-const myCountry = () => (st.me && st.me.country) || '';
+const myCountry = () => (st.me && st.me.country && st.me.country !== 'Other' ? st.me.country : '');
 const num = n => Number(n || 0).toLocaleString('en-US');
-const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : `#${r}`;
-function weekLeft(w){   // the league week ends Sunday midnight in Seoul
-  const ms = Math.max(0, Date.parse(`${w.week_end}T00:00:00+09:00`) + 864e5 - Date.now());
-  const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5);
-  return d ? `${d}d ${h}h` : `${h}h ${Math.floor(ms % 36e5 / 6e4)}m`;
+function countryTz(name){ const z = window.Places && (Places.TIME_ZONES || []).find(r => r[0] === name); return z ? z[2] : null; }
+function countryHour(name){
+  const tz = countryTz(name);
+  if(tz){ try{ const h = +tzParts(tz).hour; if(!isNaN(h)) return h % 24; }catch(e){} }
+  const p = window.CountryGeo && CountryGeo.pos(name);
+  return ((new Date().getUTCHours() + Math.round((p ? p[0] : 0) / 15)) % 24 + 24) % 24;
 }
+function countryClock(name){
+  const tz = countryTz(name);
+  try{ if(tz) return new Date().toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit', timeZone:tz }); }catch(e){}
+  return '';
+}
+const TOD_EN = { dawn:'🌅 morning', day:'☀️ daytime', dusk:'🌇 evening', night:'🌙 night' };
 
 /* The globes keep living between redraws: each screen leaves an empty slot, and the same globe moves into it. */
 const GLOBES = {};
 const globeSlot = key => `<div class="globe-slot" data-globe="${key}"></div>`;
 function globeOpts(key){
   const w = st.world, app = key === 'world';
-  return { countries: w ? w.countries : [], ranks: worldRanks(w), mine: myCountry(), compact: !app,
-    selected: (app ? ui.worldSel : ui.lpWorldSel) || '',
-    onSelect: name => showCountry(key, name) };
+  return { countries: w ? w.countries : [], mine: myCountry(), compact: !app,
+    selected: (app ? ui.worldSel : ui.lpWorldSel) || '', onSelect: name => showCountry(key, name) };
 }
 function mountGlobes(){
   if(!window.CoffeeGlobe) return;
@@ -1389,139 +1398,148 @@ function mountGlobes(){
     slot.appendChild(g.el); g.wake();
   });
 }
-// pick a country: the globe turns to it and the side panel shows its numbers (no full redraw)
+// pick a country: the globe turns to it, the side panel shows it, and (in the app) its farm opens below
 function showCountry(key, name, fly){
-  if(key === 'world') ui.worldSel = name; else ui.lpWorldSel = name;
+  if(key === 'world'){ ui.worldSel = name; ui.landSel = null; ui.farmMove = false; } else ui.lpWorldSel = name;
   const g = GLOBES[key];
   if(g){ g.update({ selected:name }); if(fly) g.flyTo(name); }
   const p = document.getElementById(key === 'world' ? 'worldPanel' : 'lpWorldPanel');
-  if(p) p.innerHTML = worldPanel(name);
+  if(p) p.innerHTML = worldPanel(name, key);
+  if(key === 'world'){ redrawFarm(); loadCountryFarm(name).then(redrawFarm); }
 }
+function redrawFarm(){ const el = document.getElementById('worldFarm'); if(el){ el.innerHTML = farmSection(ui.worldSel); centerLand(); } }
+// on a narrow screen the field scrolls sideways: start in the middle, where most trees are
+function centerLand(){ const w = document.querySelector('.land-wrap'); if(w && w.scrollWidth > w.clientWidth) w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2; }
+function refreshGlobes(){ Object.keys(GLOBES).forEach(k => GLOBES[k].update(globeOpts(k))); }
 function worldTotals(w){
   const W = w.world;
   return `<div class="world-totals">
-    <div><b>${num(W.learners)}</b><span>learners</span></div>
     <div><b>${num(W.countries)}</b><span>countries</span></div>
-    <div><b>${num(W.trees)}</b><span>coffee trees</span></div>
-    <div><b>${num(W.week_diaries)}</b><span>diaries this week</span></div>
+    <div><b>${num(W.trees)}</b><span>coffee trees planted</span></div>
+    <div><b>${num(W.learners)}</b><span>learners</span></div>
+    <div><b>${num(W.watered)}</b><span>trees watered today 💧</span></div>
   </div>`;
 }
-function worldPanel(name){
-  const w = st.world;
-  if(!w || !name) return '<p class="wp-empty">Tap a glowing country to see how its coffee trees are doing.</p>';
-  const c = worldCountry(name), r = league(w).find(x => x.country === name), mine = name === myCountry();
-  const head = `<div class="wp-head"><h3 class="wp-name">${esc(name)}</h3>${r ? `<span class="chip streak">${medal(r.rank)} this week</span>` : ''}${mine ? '<span class="chip">Your country</span>' : ''}</div>`;
-  if(!c) return `${head}<p class="muted">No coffee trees here yet.${mine ? ' Write a diary and plant the very first one! 🌱' : ''}</p>`;
-  if(!c.shown) return `${head}
-    <p>🌱 Coffee trees are growing here.</p>
-    <div class="wp-needs"><b>${c.needs} more learner${c.needs === 1 ? '' : 's'}</b> and ${esc(name)} joins the weekly league.</div>
-    ${mine ? '<button class="btn primary small" data-act="worldInvite">✉️ Invite a friend</button>' : ''}
-    <p class="small muted">Numbers show once a country has ${w.min_learners} learners, so nobody can be picked out.</p>`;
-  return `${head}
-    <div class="wp-tree">${CoffeeTree.svg(c.avg_leaves || 0)}<span>The average tree here<br><b>${c.avg_leaves} leaves</b></span></div>
-    <dl class="wp-stats">
-      <div><dt>Learners</dt><dd>${num(c.learners)}</dd></div><div><dt>Diaries this week</dt><dd>${num(c.week_diaries)}</dd></div>
-      <div><dt>League score</dt><dd>${Number(c.score).toFixed(2)}</dd></div><div><dt>Coffee trees</dt><dd>${num(c.trees)}</dd></div>
-    </dl>
-    ${c.watering ? '<p class="wp-water">💧 Someone here watered their tree in the last 24 hours.</p>' : ''}
-    ${mine && st.me && c.active ? `<p class="wp-you">${treeSim() && treeSim().wroteToday ? `Your diary today added <b>+${(1 / c.active).toFixed(2)}</b> to the score. ✓`
-      : `Write today's diary: <b>+${(1 / c.active).toFixed(2)}</b> for ${esc(name)}.`}</p>` : ''}`;
+function worldPanel(name, key = 'world'){
+  if(!st.world || !name) return '<p class="wp-empty">Tap a country on the globe to visit its coffee farm.</p>';
+  const c = worldCountry(name), mine = name === myCountry(), clock = countryClock(name);
+  const tod = window.CoffeeFarm ? CoffeeFarm.timeOf(countryHour(name)) : 'day';
+  const head = `<div class="wp-head"><h3 class="wp-name">${esc(name)}</h3>${mine ? '<span class="chip">Your country</span>' : ''}</div>
+    <p class="wp-clock">${clock ? `${esc(clock)} there · ` : ''}${TOD_EN[tod]}</p>`;
+  const body = !c || !c.trees
+    ? `<p>🌱 No coffee tree planted here yet.${c && c.learners ? ` ${num(c.learners)} learner${c.learners === 1 ? '' : 's'} here write${c.learners === 1 ? 's' : ''} Korean diaries.` : ''}</p>`
+    : `<div class="wp-tree">${CoffeeTree.svg(c.avg_leaves || 0, { ground:true })}<span><b>${num(c.trees)}</b> coffee tree${c.trees === 1 ? '' : 's'}<br>${c.avg_leaves} leaves on average${c.harvests ? `<br>☕ ${num(c.harvests)} harvest${c.harvests === 1 ? '' : 's'}` : ''}</span></div>
+       ${c.watering ? '<p class="wp-water">💧 Someone here watered their tree in the last 24 hours.</p>' : ''}`;
+  const cta = key === 'world'
+    ? `<button class="btn primary small" data-act="worldVisit">${mine && st.myPlot === null ? '🌱 Plant my tree here ↓' : `Visit the ${esc(name)} farm ↓`}</button>`
+    : '<p class="small muted">Join to visit every farm and plant your own named tree.</p>';
+  return head + body + cta;
 }
 function sWorld(){
   const w = st.world;
   if(!w) return `<h1>Coffee World <span class="ko-sub">커피 월드</span></h1>
-    <section class="card"><p class="muted">${st.worldAt ? 'Coffee World is opening soon.' + (isAdmin() ? ' (관리자: supabase/012_private_diaries_and_world.sql을 실행하세요.)' : '') : 'Loading the world…'}</p></section>`;
-  const L = league(w), mine = myCountry();
-  if(ui.worldSel == null) ui.worldSel = worldCountry(mine) ? mine : (L[0] ? L[0].country : '');
+    <section class="card"><p class="muted">${st.worldAt ? 'Coffee World is opening soon.' + (isAdmin() ? ' (관리자: supabase/013_country_farms.sql을 실행하세요.)' : '') : 'Loading the world…'}</p></section>`;
+  const mine = myCountry();
+  if(ui.worldSel == null) ui.worldSel = mine || ((w.countries.slice().sort((a, b) => b.trees - a.trees)[0]) || {}).country || '';
+  if(ui.worldSel && !(st.farms && st.farms[ui.worldSel])) loadCountryFarm(ui.worldSel).then(redrawFarm);
   return `
   <div class="row between"><h1>Coffee World <span class="ko-sub">커피 월드</span></h1>
-    <span class="chip">League week ${esc(shortDate(w.week_start))}–${esc(shortDate(w.week_end))} · resets in ${weekLeft(w)}</span></div>
+    <span class="chip">🌳 ${num(w.world.trees)} trees growing in ${num(w.world.countries)} countries</span></div>
   <section class="card world-hero">
     <div class="world-stage">
       ${globeSlot('world')}
       <div class="globe-ctrl">
         <button class="globe-btn" data-act="worldZoom" data-v="1" aria-label="Zoom in">+</button>
         <button class="globe-btn" data-act="worldZoom" data-v="-1" aria-label="Zoom out">−</button>
-        ${window.CountryGeo && CountryGeo.pos(mine) ? `<button class="globe-btn wide" data-act="worldPick" data-v="${esc(mine)}">📍 My country</button>` : ''}
+        ${mine && window.CountryGeo && CountryGeo.pos(mine) ? `<button class="globe-btn wide" data-act="worldPick" data-v="${esc(mine)}">📍 My country</button>` : ''}
       </div>
-      <p class="globe-help">Drag to spin · tap a country</p>
+      <p class="globe-help">Drag to spin · tap a country to visit its farm</p>
     </div>
     <div class="world-side">
       ${worldTotals(w)}
       <div id="worldPanel" class="world-panel">${worldPanel(ui.worldSel)}</div>
     </div>
   </section>
-  <div class="grid2 world-grid">${leagueCard(w, L)}${compareCard(w)}</div>`;
+  <div id="worldFarm">${farmSection(ui.worldSel)}</div>`;
 }
-function leagueCard(w, L){
-  const mine = myCountry(), top = L[0] ? L[0].score : 1, mr = L.find(c => c.country === mine);
-  const rows = L.slice(0, 10); if(mr && mr.rank > 10) rows.push(mr);
-  const almost = w.countries.filter(c => !c.shown).sort((a, b) => a.needs - b.needs || a.country.localeCompare(b.country));
-  return `<section class="card league-card">
-    <div class="row between"><h2>This week's league <span class="ko-sub">이번 주 국가 리그</span></h2><span class="chip">${esc(weekLeft(w))} left</span></div>
-    <p class="small muted">Score = diaries this week ÷ active learners. Every learner counts the same, so a small country can win too.</p>
-    ${rows.length ? `<ol class="league">${rows.map(c => `<li${c.country === mine ? ' class="me"' : ''}>
-      <button class="league-row" data-act="worldPick" data-v="${esc(c.country)}">
-        <span class="lg-rank">${medal(c.rank)}</span>
-        <span class="lg-name">${esc(c.country)}${c.country === mine ? ' <span class="chip">You</span>' : ''}${c.watering ? ' <span title="Watered in the last 24 hours">💧</span>' : ''}</span>
-        <span class="lg-bar" aria-hidden="true"><span style="width:${Math.max(4, Math.round(c.score / (top || 1) * 100))}%"></span></span>
-        <span class="lg-score">${Number(c.score).toFixed(2)}</span></button></li>`).join('')}</ol>`
-      : `<p class="muted">The league starts when a country has ${w.min_learners} learners. Bring friends from your country!</p>`}
-    ${almost.length ? `<div class="almost"><span class="eyebrow">Almost in the league · 곧 리그 입장</span>
-      <div class="almost-list">${almost.slice(0, 14).map(c => `<button class="chip-btn" data-act="worldPick" data-v="${esc(c.country)}">${esc(c.country)} <span class="muted">+${c.needs}</span></button>`).join('')}</div></div>` : ''}
-    <div class="row"><button class="btn small" data-act="worldInvite">✉️ Invite a friend${mine ? ` from ${esc(mine)}` : ''}</button></div>
+/* One country's farm: the field, my tree (plant / move / take out), and everyone growing a tree there. */
+function farmSection(name){
+  if(!name) return '';
+  const f = st.farms && st.farms[name], mine = name === myCountry();
+  if(!f || (!f.data && !f.error)) return `<section class="card farm-sec"><p class="loading">Walking over to the ${esc(name)} farm…</p></section>`;
+  if(f.error) return `<section class="card farm-sec"><p class="muted">This farm can't be opened right now.${isAdmin() ? ' (관리자: supabase/013_country_farms.sql을 실행하세요.)' : ''}</p></section>`;
+  const d = f.data, trees = d.trees || [], lv = CountryLand.level(trees.length);
+  const meIdx = trees.findIndex(t => t.mine), planted = meIdx >= 0, planting = mine && (!planted || !!ui.farmMove);
+  const sel = ui.landSel != null && trees[ui.landSel] ? ui.landSel : (planted && !planting ? meIdx : null);
+  const clock = countryClock(name);
+  const banner = !mine
+    ? `<div class="farm-banner visit"><span>👋 You're visiting <b>${esc(name)}</b>. Say hi with a diary, and they'll see the farms grow together.</span>${myCountry() ? `<button class="btn small" data-act="worldPick" data-v="${esc(myCountry())}">🏡 My country's farm</button>` : ''}</div>`
+    : !planted
+    ? `<div class="farm-banner plant"><span>🌱 <b>Plant your coffee tree on the ${esc(name)} farm.</b> Tap any free spot <span class="plus">+</span>. Your name goes on it, and every diary you write makes it grow.</span></div>`
+    : ui.farmMove
+    ? `<div class="farm-banner plant"><span>Tap a free spot <span class="plus">+</span> to move your tree there.</span><button class="btn small" data-act="farmMove">Cancel</button></div>`
+    : `<div class="farm-banner mine"><span>🌳 <b>Your tree is growing here</b> · ${trees[meIdx].points} leaves</span>
+        <span class="row"><button class="btn small" data-act="worldInvite">✉️ Invite a friend to plant next to you</button><button class="btn small" data-act="farmMove">Move my tree</button><button class="linkish small" data-act="farmRemove">Take it out</button></span></div>`;
+  return `<section class="card farm-sec" id="farmSec">
+    <div class="row between farm-head"><h2>${esc(name)} coffee farm <span class="ko-sub">커피 농장</span></h2>
+      <span class="row">${clock ? `<span class="chip">🕐 ${esc(clock)} there</span>` : ''}<span class="chip streak">Lv ${lv.n} · ${esc(lv.name)}</span></span></div>
+    ${banner}
+    <div class="land-wrap">${CountryLand.svg({ country:name, trees, hour:countryHour(name), planting, sel })}</div>
+    <p class="small muted land-level">${lv.next ? `🌱 <b>${lv.nextAt - trees.length}</b> more tree${lv.nextAt - trees.length === 1 ? '' : 's'} and this farm grows into a <b>${esc(lv.next)}</b>.` : 'This farm has grown into a whole coffee village. ☕'}
+      ${num(trees.length)} of ${num(d.learners)} learner${d.learners === 1 ? '' : 's'} here planted a tree.</p>
+    <div class="grid2 farm-info">${landTreeCard(trees, sel)}${growersList(trees, sel, name)}</div>
   </section>`;
 }
-function compareCard(w){
-  const sim = treeSim(), me = sim ? sim.points : 0, W = w.world, mine = myCountry(), mc = worldCountry(mine);
-  const tallest = w.countries.filter(c => c.shown).sort((a, b) => b.avg_leaves - a.avg_leaves)[0];
-  const cols = [
-    { label:'You', sub:st.me.display_name, p:me, cls:'me' },
-    mc && mc.shown ? { label:mine, sub:'average', p:mc.avg_leaves } : null,
-    { label:'World', sub:'average', p:W.avg_leaves },
-    tallest && tallest.country !== mine ? { label:tallest.country, sub:'tallest trees', p:tallest.avg_leaves } : null
-  ].filter(Boolean);
-  const b = W.leaf_buckets || [], total = b.reduce((s, x) => s + x, 0), k = Math.min(9, Math.floor(me / 10)), maxB = Math.max(1, ...b);
-  const pct = total ? Math.round((b.slice(0, k).reduce((s, x) => s + x, 0) + (b[k] || 0) / 2) / total * 100) : null;
-  const gap = W.avg_leaves - me;
-  return `<section class="card compare-card">
-    <h2>Tree comparison <span class="ko-sub">커피나무 성장 비교</span></h2>
-    <p class="small muted">Leaves on this season's tree. Every diary adds one.</p>
-    <div class="compare-trees">${cols.map(c => `<figure class="ct-col${c.cls ? ' ' + c.cls : ''}">
-      <div class="ct-art">${CoffeeTree.svg(c.p)}</div>
-      <figcaption><b>${esc(c.label)}</b><span>${esc(c.sub)}</span><span class="ct-leaves">${c.p} 🍃</span></figcaption></figure>`).join('')}</div>
-    ${total ? `<div class="leaf-hist" role="img" aria-label="How many learners have how many leaves. You are in the ${k * 10} to ${k * 10 + 9} leaves group.">
-      ${b.map((n, i) => `<span class="lh-col${i === k ? ' me' : ''}" title="${i * 10}–${i * 10 + 9} leaves: ${n} learner${n === 1 ? '' : 's'}"><span class="lh-bar" style="height:${Math.max(n ? 6 : 2, Math.round(n / maxB * 100))}%"></span>${i === k ? '<i>You</i>' : ''}</span>`).join('')}</div>
-      <div class="lh-axis"><span>0</span><span>50</span><span>100 leaves</span></div>` : ''}
-    <p class="compare-note">${pct != null && me ? `Your tree is taller than <b>${pct}%</b> of trees this season. ` : ''}${gap > 0
-      ? `<b>${gap}</b> more diar${gap === 1 ? 'y' : 'ies'} and you pass the world average.` : me ? 'You are above the world average. Keep watering! ☕' : 'Write your first diary to plant your tree.'}</p>
-  </section>`;
+function landTreeCard(trees, sel){
+  const t = sel != null ? trees[sel] : null;
+  if(!t) return `<div class="land-card empty"><p class="muted">Tap a tree on the farm to see how it's growing.</p></div>`;
+  const inf = CoffeeTree.info(t.points);
+  return `<div class="land-card">
+    <div class="land-card-art">${CoffeeTree.svg(t.points, { ground:true, sway:true })}</div>
+    <div class="land-card-text">
+      <div class="row"><b class="land-card-name">${esc(t.name)}</b>${t.mine ? '<span class="chip streak">You</span>' : ''}${t.teacher ? '<span class="chip teacher">Teacher · 선생님</span>' : ''}</div>
+      <p class="land-card-stage">${esc(inf.stage.name)} <span class="ko-sub">${esc(inf.stage.ko)}</span></p>
+      <div class="tree-bar" aria-hidden="true"><span style="width:${Math.max(3, t.points)}%"></span></div>
+      <p class="small">${t.points} / ${CoffeeTree.MAX} leaves${t.season > 1 ? ` · Season ${t.season} · ☕ ${t.season - 1} harvest${t.season > 2 ? 's' : ''}` : ''}</p>
+      <p class="small"><b>+${t.week}</b> diar${t.week === 1 ? 'y' : 'ies'} in the last 7 days${t.watered ? ' · 💧 watered today' : ''}</p>
+      <p class="small muted">Planted ${esc(fmtDay(String(t.planted_at).slice(0, 10)))}</p>
+    </div></div>`;
 }
-// Home: one line about my country this week
+function growersList(trees, sel, name){
+  if(!trees.length) return `<div class="growers empty"><p class="muted">No one has planted a tree in ${esc(name)} yet.${name === myCountry() ? ' Be the first! 🌱' : ''}</p></div>`;
+  const order = trees.map((t, i) => [t, i]).sort((a, b) => (b[0].mine - a[0].mine) || (b[0].season - a[0].season) || (b[0].points - a[0].points) || a[0].name.localeCompare(b[0].name));
+  return `<div class="growers"><span class="eyebrow">Growing in ${esc(name)} · ${num(trees.length)}</span>
+    <ul class="grower-list">${order.map(([t, i]) => `<li><button class="grower${i === sel ? ' on' : ''}${t.mine ? ' mine' : ''}" data-act="landTree" data-v="${i}">
+      <span class="grower-art">${CoffeeTree.svg(t.points, { ground:true })}</span>
+      <span class="grower-name">${esc(t.name)}${t.mine ? ' <span class="chip streak">You</span>' : ''}${t.teacher ? ' <span class="chip teacher">선생님</span>' : ''}</span>
+      <span class="grower-bar" aria-hidden="true"><span style="width:${Math.max(3, t.points)}%"></span></span>
+      <span class="grower-num">${t.points}🍃${t.week ? ` <small>+${t.week}</small>` : ''}${t.watered ? ' 💧' : ''}</span></button></li>`).join('')}</ul>
+    <p class="small muted">🍃 leaves this season · <small>+N</small> diaries in the last 7 days</p></div>`;
+}
+// Home: one line about my country's farm
 function worldTeaser(){
-  const w = st.world; if(!w || !w.world.learners) return '';
-  const mine = myCountry(), r = league(w).find(c => c.country === mine), c = worldCountry(mine);
-  const msg = r ? `<b>${esc(mine)}</b> is <b>${medal(r.rank)}</b> in this week's league.${c.active ? ` Your diary is worth <b>+${(1 / c.active).toFixed(2)}</b>.` : ''}`
-    : c ? `<b>${esc(mine)}</b> needs ${c.needs} more learner${c.needs === 1 ? '' : 's'} to join the league.`
-    : `Put <b>${esc(mine || 'your country')}</b> on the map with your first diary.`;
+  const w = st.world; if(!w) return '';
+  const mine = myCountry(), c = worldCountry(mine);
+  const msg = !mine ? 'Choose your country on the Me page, then plant your coffee tree on its farm.'
+    : st.myPlot === null ? `<b>Plant your named coffee tree</b> on the ${esc(mine)} farm 🌱`
+    : c && c.trees ? `The ${esc(mine)} farm has <b>${num(c.trees)} coffee tree${c.trees === 1 ? '' : 's'}</b>${st.myPlot ? ', and one of them is yours' : ''}.${c.watering ? ' 💧 Watered today.' : ''}`
+    : `Visit the ${esc(mine)} coffee farm.`;
   return `<button class="card world-teaser" data-act="go" data-v="world">
     <span class="wt-globe" aria-hidden="true">🌍</span>
     <span class="wt-text"><span class="eyebrow">Coffee World · 커피 월드</span><span>${msg}</span></span>
-    <span class="wt-go">See the globe →</span></button>`;
+    <span class="wt-go">${st.myPlot === null && mine ? 'Plant it →' : 'See the globe →'}</span></button>`;
 }
-// Landing: the same globe for visitors, with the top of the league
+// Landing: the same globe for visitors (counts only, no names)
 function lpWorld(){
-  const w = st.world, W = w && w.world, L = league(w);
+  const w = st.world, W = w && w.world;
   return `<div class="lp-world">
     <div class="lp-world-globe">${globeSlot('lp')}<p class="globe-help">Drag to spin · tap a country</p></div>
     <div class="lp-world-side">
-      ${W && W.learners >= 5 ? worldTotals(w)
-        : `<div class="lp-world-first"><b>🌱 The first coffee trees are being planted.</b><span>Write your first diary and put your country on the map.</span></div>`}
-      ${L.length ? `<div class="lp-podium"><span class="eyebrow">This week's league</span>
-        <ol class="league mini">${L.slice(0, 3).map(c => `<li><button class="league-row" data-act="worldPick" data-v="${esc(c.country)}"><span class="lg-rank">${medal(c.rank)}</span><span class="lg-name">${esc(c.country)}</span><span class="lg-score">${Number(c.score).toFixed(2)}</span></button></li>`).join('')}</ol></div>` : ''}
-      <div id="lpWorldPanel" class="world-panel">${worldPanel(ui.lpWorldSel)}</div>
+      ${W && W.trees >= 5 ? worldTotals(w)
+        : `<div class="lp-world-first"><b>🌱 The first coffee trees are being planted.</b><span>Every country has its own coffee farm. Plant a tree with your name on it and grow it with a diary a day.</span></div>`}
+      <div id="lpWorldPanel" class="world-panel">${worldPanel(ui.lpWorldSel, 'lp')}</div>
       <button class="btn cta" data-act="lpTrialGo">Plant my coffee tree →</button>
-      <p class="small muted">We only show totals per country, never names or diaries. Your diaries are yours: 🔒 keep one between you and the teacher, or 🌏 share it.</p>
+      <p class="small muted">The globe only counts trees per country. Your diaries stay yours: 🔒 keep one between you and the teacher, or 🌏 share it.</p>
     </div>
   </div>`;
 }
@@ -2362,9 +2380,38 @@ const actions = {
     return 'noRender';
   },
   worldZoom(v){ if(GLOBES.world) GLOBES.world.zoom(+v); return 'noRender'; },
+  worldVisit(){
+    const el = document.getElementById('worldFarm');
+    if(el) el.scrollIntoView({ behavior:reducedMotion() ? 'auto' : 'smooth', block:'start' });
+    return 'noRender';
+  },
+  landTree(v){ ui.landSel = +v; redrawFarm(); return 'noRender'; },
+  farmMove(){ ui.farmMove = !ui.farmMove; ui.landSel = null; redrawFarm(); return 'noRender'; },
+  async plantHere(v){
+    const [x, y] = v.split(',').map(Number), name = myCountry(), moving = !!st.myPlot;
+    try{ await q(sb.rpc('plant_my_tree', { p_x:x, p_y:y })); }
+    catch(e){
+      if(/spot_taken/.test(e.message || '')){ toast('Someone just planted there. Pick another spot!'); await loadCountryFarm(name, true); redrawFarm(); return 'noRender'; }
+      throw e;
+    }
+    ui.farmMove = false; ui.landSel = null;
+    await Promise.all([loadCountryFarm(name, true), loadWorld(true)]);
+    refreshGlobes(); redrawFarm(); showCountry('world', name);
+    toast(moving ? '🌳 Your tree has a new spot.' : `🌱 Your coffee tree is planted on the ${name} farm! Every diary makes it grow.`);
+    return 'noRender';
+  },
+  async farmRemove(){
+    if(!confirm('Take your tree out of the farm? Your leaves and diaries stay. You can plant it again any time.')) return 'noRender';
+    await q(sb.rpc('remove_my_tree'));
+    ui.farmMove = false; ui.landSel = null;
+    await Promise.all([loadCountryFarm(myCountry(), true), loadWorld(true)]);
+    refreshGlobes(); redrawFarm(); showCountry('world', myCountry());
+    toast('Your tree was taken out. Plant it again whenever you like.');
+    return 'noRender';
+  },
   async worldInvite(){
     const url = location.origin + location.pathname;
-    const text = `I write a short Korean diary every day on coffeetalking and grow a coffee tree. Join me and put ${myCountry() || 'our country'} on the map! ☕🌱`;
+    const text = `I write a short Korean diary every day on coffeetalking and grow a coffee tree with my name on the ${myCountry() || 'my country'} farm. Come plant yours next to mine! ☕🌱`;
     if(navigator.share){ try{ await navigator.share({ title:'coffeetalking', text, url }); }catch(e){} return 'noRender'; }
     try{ await navigator.clipboard.writeText(`${text} ${url}`); toast('Invite copied. Paste it to a friend!'); }catch(e){ toast(url); }
     return 'noRender';
@@ -2571,7 +2618,7 @@ const actions = {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if(!b) return;
   const fn = actions[b.dataset.act]; if(!fn) return;
-  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle','bookFlip','worldPick','worldZoom'].includes(b.dataset.act);
+  const sync = ['kb','kbToggle','addRow','delVideo','delWx','seek','exPick','exStop','toggleLevels','dgInsert','guideToggle','bookFlip','worldPick','worldZoom','worldVisit','landTree','farmMove'].includes(b.dataset.act);
   if(ui.busy && !sync) return;
   syncDraft();
   if(!sync){ ui.busy = true; document.body.style.cursor = 'progress'; }
@@ -2625,6 +2672,12 @@ document.addEventListener('submit', async e => {
   }catch(err){ fail(err); }
 });
 
+/* Farm spots and trees are drawn in SVG: Enter or Space on a focused one works like a click. */
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Enter' && e.key !== ' ') return;
+  const g = e.target.closest && e.target.closest('.land-svg [data-act]');
+  if(g){ e.preventDefault(); g.dispatchEvent(new MouseEvent('click', { bubbles:true })); }
+});
 /* The diary book: ← → keys and swipes turn the page; switching between one page and two pages redraws it. */
 const inBook = () => st.me && st.mode === 'student' && ui.studentView === 'book';
 document.addEventListener('keydown', e => {

@@ -255,5 +255,5 @@
     </svg>`;
   }
 
-  window.CoffeeFarm = { ITEMS, SLOTS, byKey, itemArt, itemIcon, scene, timeOf };
+  window.CoffeeFarm = { ITEMS, SLOTS, byKey, itemArt, itemIcon, scene, timeOf, SKIES };
 })();

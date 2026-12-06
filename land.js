@@ -1,438 +1,140 @@
-/* coffeetalking Land — one hexagon island, one tile per learner.
-   Drawn on a <canvas> in a 3/4 view: each tile has a top and an earthy side, the coast has sand and shallow water,
-   and every learner's own coffee tree stands on their tile (the same tree as on their Home page).
-   Each country's capital tile holds its village: flag → hut (10 diaries) → roastery (50) → café (150) → clock tower (500).
-   Drag to move around, pinch / Ctrl+scroll / double-click / the buttons to zoom, tap a tile to see what's on it.
-   Data: land_map() in supabase/013_coffeetalking_land.sql. The island shape is the same formula as there.
+/* A country's coffee farm — a floating field of grass seen from above at an angle (isometric),
+   where every learner of that country can plant one coffee tree with their name on it.
+   - 10 spots across; more rows appear as the country plants more trees.
+   - The sky follows the time of day in that country (morning, day, evening, night).
+   - The farm itself grows with the number of trees: flowers → a fence → lanterns → a pond and a little café.
 
-   CoffeeLand.create(opts) -> land
-     opts: { data, mine:'Japan', compact, claim:false, onSelect(info) }
-     land.el                       the element to place on the page (keep it: moving it keeps the camera)
-     land.update(opts)             new data / claim mode
-     land.flyTo(q, r, zoomed)      move the camera to a tile
-     land.select(q, r)             select a tile (and report it through onSelect)
-     land.zoom(+1 | -1)
-   Also: CoffeeLand.islandTiles(), CoffeeLand.anchor(lon, lat), CoffeeLand.LEVELS, CoffeeLand.levelOf(diaries)
-   Exposes window.CoffeeLand. */
+   CountryLand.svg({ country, trees:[{x,y,name,points,season,mine,teacher,watered,week}], hour, planting, sel })
+     planting: free spots show a "+" you can tap (data-act="plantHere" data-v="x,y")
+     sel:      index of the chosen tree (data-act="landTree" data-v=index)
+   CountryLand.level(treeCount) -> { n, name, next, nextAt }
+   Exposes window.CountryLand. */
 (function () {
   'use strict';
-  const SQ3 = Math.sqrt(3), TILT = 0.62, THICK = 0.5;
-  const DIRS = [[0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [1, 0]];   // neighbour across edge i (corner i → corner i+1)
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const f = n => (+n).toFixed(1);
+  const COLS = 10, TW = 96, TH = 48, SLAB = 30, PAD = 70, TOP = 170;
   const LEVELS = [
-    { at: 0,   key: 'flag',   name: 'Flag',        ko: '깃발',   icon: '🚩' },
-    { at: 10,  key: 'hut',    name: 'Hut',         ko: '오두막', icon: '🛖' },
-    { at: 50,  key: 'roast',  name: 'Roastery',    ko: '로스터리', icon: '🔥' },
-    { at: 150, key: 'cafe',   name: 'Café',        ko: '카페',   icon: '☕' },
-    { at: 500, key: 'tower',  name: 'Clock tower', ko: '시계탑', icon: '🕰' }
+    { at: 0,  name: 'Bare field',    ko: '빈 들판' },
+    { at: 3,  name: 'Flower field',  ko: '꽃 피는 들판' },
+    { at: 6,  name: 'Fenced farm',   ko: '울타리 농장' },
+    { at: 12, name: 'Lantern farm',  ko: '청사초롱 농장' },
+    { at: 25, name: 'Coffee village', ko: '커피 마을' }
   ];
-  const levelOf = n => { let k = 0; LEVELS.forEach((l, i) => { if (n >= l.at) k = i; }); return k; };
-  const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const hash = (q, r, s = 0) => Math.abs((q * 92821 + r * 68917 + q * r * 31 + s * 40503) % 100);
-
-  // The island: same formula as supabase/013_coffeetalking_land.sql
-  let ISLAND = null;
-  function islandTiles() {
-    if (ISLAND) return ISLAND;
-    const out = [];
-    for (let q = -20; q <= 20; q++) for (let r = -20; r <= 20; r++) {
-      const d = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)), h = hash(q, r);
-      if (d <= 17 || (d === 18 && h < 60) || (d === 19 && h < 35) || (d === 20 && h < 15)) out.push([q, r]);
-    }
-    out.sort((a, b) => a[1] - b[1] || a[0] - b[0]);                 // back to front
-    return (ISLAND = out);
+  function level(n) {
+    let i = 0; LEVELS.forEach((l, k) => { if (n >= l.at) i = k; });
+    const next = LEVELS[i + 1] || null;
+    return { n: i + 1, name: LEVELS[i].name, ko: LEVELS[i].ko, next: next && next.name, nextAt: next && next.at };
   }
-  // Where a country sits on the island, from its place on the real map (Asia east, Europe north-west, South America south-west…)
-  function anchor(lon, lat) {
-    const x = lon / 180 * 16, y = -lat / 70 * 13;
-    const r = Math.round(y), q = Math.round(x - r / 2);
-    return [Math.max(-15, Math.min(15, q)), Math.max(-14, Math.min(14, r))];
-  }
-  // a calm colour per country, the same everywhere
-  function hue(name) { let h = 0; for (const ch of name || '') h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
-  const countryColor = (c, l = 46, a = 1) => `hsla(${hue(c)}, 58%, ${l}%, ${a})`;
+  const rnd = i => { const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
 
-  // ---------- tree sprites: CoffeeTree.svg drawn once into small canvases ----------
-  const SPR = new Map(); let onSprite = null;
-  function sprite(p, dry) {
-    const key = p + '|' + dry;
-    if (SPR.has(key)) return SPR.get(key);
-    SPR.set(key, null);
-    if (!window.CoffeeTree) return null;
-    const svg = CoffeeTree.svg(p, { ground: true, thirsty: dry > 0, fallen: dry > 1 ? 3 : 0 })
-      .replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="214" ');
-    const img = new Image();
-    img.onload = () => {
-      const cv = document.createElement('canvas'); cv.width = 240; cv.height = 214;
-      cv.getContext('2d').drawImage(img, 0, 0, 240, 214);
-      SPR.set(key, cv); if (onSprite) onSprite();
-    };
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-    return null;
-  }
+  function svg(o) {
+    const trees = o.trees || [], lv = level(trees.length).n;
+    const maxY = trees.reduce((m, t) => Math.max(m, t.y), -1);
+    const rows = Math.min(60, Math.max(5, maxY + 2 + (o.planting ? 1 : 0)));
+    const X0 = PAD + rows * TW / 2, Y0 = TOP;
+    const W = PAD * 2 + (COLS + rows) * TW / 2, H = TOP + (COLS + rows) * TH / 2 + SLAB + 60;
+    const at = (x, y) => [X0 + (x - y) * TW / 2, Y0 + (x + y) * TH / 2 + TH / 2];     // centre of spot (x, y)
+    const T = [X0, Y0], Rc = [X0 + COLS * TW / 2, Y0 + COLS * TH / 2],
+          B = [X0 + (COLS - rows) * TW / 2, Y0 + (COLS + rows) * TH / 2], L = [X0 - rows * TW / 2, Y0 + rows * TH / 2];
+    const tod = window.CoffeeFarm ? CoffeeFarm.timeOf(o.hour == null ? 12 : o.hour) : 'day';
+    const sk = (window.CoffeeFarm && CoffeeFarm.SKIES[tod]) || { top: '#86C1E6', bot: '#EEF5F0', sun: '#FFE59C', grass: '#8EBC69', grass2: '#74A553', far: '#A6BDCB', mid: '#8BB282' };
+    const night = tod === 'night', id = 'cl' + tod;
+    const taken = new Map(trees.map((t, i) => [t.x + ',' + t.y, i]));
+    let out = '';
 
-  function create(opts) {
-    const el = document.createElement('div');
-    el.className = 'land' + (opts.compact ? ' compact' : '');
-    el.innerHTML = `<canvas class="land-canvas" tabindex="0" role="img" aria-label="coffeetalking Land: a hexagon island where each learner grows a coffee tree"></canvas>
-      <div class="land-tip" hidden></div>
-      <div class="land-ctrl">
-        <button class="land-btn" type="button" data-z="1" aria-label="Zoom in">+</button>
-        <button class="land-btn" type="button" data-z="-1" aria-label="Zoom out">−</button>
-        <button class="land-btn" type="button" data-z="0" aria-label="See the whole island">⤢</button>
-      </div>`;
-    const cv = el.querySelector('canvas'), tip = el.querySelector('.land-tip'), ctx = cv.getContext('2d');
-    let o = Object.assign({ data: null, mine: '', claim: false }, opts);
-    let W = 0, H = 0, dpr = 1, cam = { x: 0, y: 0, s: 10 }, fitS = 10, fly = null, raf = 0, visible = true, sel = null, hover = null;
-    const ptrs = new Map(); let drag = null, pinch = null, lastTap = 0;
-    const t0 = performance.now();
-    let idx = build();
+    // ---- sky, sun or moon, far hills ----
+    out += `<defs>
+      <linearGradient id="${id}sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sk.top}"/><stop offset="1" stop-color="${sk.bot}"/></linearGradient>
+      <linearGradient id="${id}side" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A5A3A"/><stop offset="1" stop-color="#5A3A24"/></linearGradient>
+      <linearGradient id="${id}side2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#76492E"/><stop offset="1" stop-color="#4A2F1D"/></linearGradient>
+      <radialGradient id="${id}glow"><stop offset="0" stop-color="${sk.sun}" stop-opacity=".9"/><stop offset="1" stop-color="${sk.sun}" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="${W}" height="${H}" fill="url(#${id}sky)"/>`;
+    if (night) out += Array.from({ length: 40 }, (_, i) => `<circle cx="${f(rnd(i) * W)}" cy="${f(rnd(i + 50) * TOP * 1.2)}" r="${f(.6 + rnd(i + 99) * 1.3)}" fill="#fff" opacity="${f(.4 + rnd(i + 7) * .6)}"/>`).join('');
+    const sx = night ? W * .82 : tod === 'dawn' ? W * .16 : tod === 'dusk' ? W * .78 : W * .86, sy = night ? 60 : tod === 'day' ? 62 : 110;
+    out += `<circle cx="${f(sx)}" cy="${sy}" r="70" fill="url(#${id}glow)"/>` +
+      (night ? `<circle cx="${f(sx)}" cy="${sy}" r="20" fill="#FFF6D8"/><circle cx="${f(sx + 8)}" cy="${sy - 5}" r="17" fill="${sk.top}"/>`
+             : `<circle cx="${f(sx)}" cy="${sy}" r="24" fill="${sk.sun}"/>`);
+    if (!night) out += [0, 1, 2].map(i => { const cx = W * (.18 + i * .3) + rnd(i) * 40, cy = 50 + rnd(i + 3) * 50;
+      return `<g opacity=".85" fill="#fff"><ellipse cx="${f(cx)}" cy="${f(cy)}" rx="38" ry="13"/><ellipse cx="${f(cx + 22)}" cy="${f(cy - 9)}" rx="22" ry="13"/><ellipse cx="${f(cx - 20)}" cy="${f(cy - 5)}" rx="18" ry="10"/></g>`; }).join('');
+    const hy = Y0 + 40;
+    out += `<path d="M0 ${hy} Q ${W * .2} ${hy - 70} ${W * .42} ${hy - 10} T ${W * .8} ${hy - 30} T ${W} ${hy} V ${H} H 0 Z" fill="${sk.far}" opacity=".7"/>` +
+           `<path d="M0 ${hy + 50} Q ${W * .3} ${hy - 10} ${W * .55} ${hy + 40} T ${W} ${hy + 20} V ${H} H 0 Z" fill="${sk.mid}" opacity=".55"/>`;
 
-    // ---------- data → lookup tables ----------
-    function build() {
-      const d = o.data || {}, tile = new Map(), tree = new Map(), village = new Map(), front = new Set();
-      islandTiles().forEach(([q, r]) => tile.set(q + ',' + r, true));
-      (d.trees || []).forEach(t => tree.set(t.q + ',' + t.r, t));
-      (d.villages || []).forEach(v => village.set(v.q + ',' + v.r, v));
-      const me = d.me || null;
-      if (me && me.frontier) me.frontier.forEach(([q, r]) => front.add(q + ',' + r));
-      const owner = new Map();                                  // tile → country (trees and capitals)
-      tree.forEach((t, k) => owner.set(k, t.c)); village.forEach((v, k) => owner.set(k, v.c));
-      return { tile, tree, village, front, owner, me };
+    // ---- the floating field: soil sides, then grass spots ----
+    out += `<ellipse cx="${f((L[0] + Rc[0]) / 2)}" cy="${f(B[1] + SLAB + 26)}" rx="${f((Rc[0] - L[0]) * .46)}" ry="22" fill="#000" opacity=".12"/>`;
+    out += `<path d="M${f(L[0])} ${f(L[1])} L${f(B[0])} ${f(B[1])} L${f(B[0])} ${f(B[1] + SLAB)} L${f(L[0])} ${f(L[1] + SLAB)} Z" fill="url(#${id}side)"/>` +
+           `<path d="M${f(B[0])} ${f(B[1])} L${f(Rc[0])} ${f(Rc[1])} L${f(Rc[0])} ${f(Rc[1] + SLAB)} L${f(B[0])} ${f(B[1] + SLAB)} Z" fill="url(#${id}side2)"/>`;
+    // little stones in the soil
+    for (let i = 0; i < 18; i++) {
+      const u = rnd(i + 300), left = i % 2 === 0;
+      const a = left ? L : B, b = left ? B : Rc;
+      const x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u + 8 + rnd(i + 400) * (SLAB - 14);
+      out += `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${f(2 + rnd(i) * 3)}" ry="${f(1.4 + rnd(i + 9) * 1.6)}" fill="#C9A27A" opacity=".45"/>`;
     }
-    const K = (q, r) => q + ',' + r;
-    const toScreen = (x, y) => [W / 2 + (x - cam.x) * cam.s, H / 2 + (y - cam.y) * cam.s * TILT];
-    const hexXY = (q, r) => [SQ3 * (q + r / 2), 1.5 * r];
-    function toHex(sx, sy) {
-      const x = cam.x + (sx - W / 2) / cam.s, y = cam.y + (sy - H / 2) / (cam.s * TILT);
-      let q = (SQ3 / 3 * x - y / 3), r = 2 / 3 * y, s = -q - r;
-      let rq = Math.round(q), rr = Math.round(r), rs = Math.round(s);
-      const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - s);
-      if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
-      return [rq, rr];
+    out += `<path d="M${f(T[0])} ${f(T[1])} L${f(Rc[0])} ${f(Rc[1])} L${f(B[0])} ${f(B[1])} L${f(L[0])} ${f(L[1])} Z" fill="${sk.grass2}"/>`;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < COLS; x++) {
+      const [cx, cy] = at(x, y), key = x + ',' + y, has = taken.has(key);
+      const d = `M${f(cx)} ${f(cy - TH / 2)} L${f(cx + TW / 2)} ${f(cy)} L${f(cx)} ${f(cy + TH / 2)} L${f(cx - TW / 2)} ${f(cy)} Z`;
+      out += `<path d="${d}" fill="${(x + y) % 2 ? sk.grass : sk.grass2}" stroke="rgba(255,255,255,.10)" stroke-width="1"/>`;
+      // a few grass tufts so the field doesn't look flat
+      if (!has && rnd(x * 7 + y * 13) > .72) { const gx = cx + (rnd(x + y * 3) - .5) * TW * .5, gy = cy + (rnd(y + x * 5) - .5) * TH * .4;
+        out += `<path d="M${f(gx - 4)} ${f(gy)} l2 -7 l2 7 l2 -9 l2 9 l2 -6 l1 6" fill="none" stroke="#4E7F3B" stroke-width="1.4" stroke-linecap="round" opacity=".6"/>`; }
+      if (has) out += `<ellipse cx="${f(cx)}" cy="${f(cy + 2)}" rx="${f(TW * .3)}" ry="${f(TH * .28)}" fill="#7A5236"/><ellipse cx="${f(cx)}" cy="${f(cy)}" rx="${f(TW * .26)}" ry="${f(TH * .22)}" fill="#8E6343"/>`;
+      else if (o.planting) out += `<g class="land-spot" data-act="plantHere" data-v="${x},${y}" role="button" aria-label="Plant here, row ${y + 1} spot ${x + 1}" tabindex="0">
+          <path d="${d}" fill="#FFF7E6" fill-opacity=".001"/>
+          <path d="M${f(cx)} ${f(cy - TH * .32)} L${f(cx + TW * .32)} ${f(cy)} L${f(cx)} ${f(cy + TH * .32)} L${f(cx - TW * .32)} ${f(cy)} Z" fill="#FFF7E6" fill-opacity=".22" stroke="#FFF7E6" stroke-opacity=".85" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <path d="M${f(cx - 6)} ${f(cy)} H${f(cx + 6)} M${f(cx)} ${f(cy - 6)} V${f(cy + 6)}" stroke="#FFF7E6" stroke-width="2.4" stroke-linecap="round"/></g>`;
     }
+    // ---- the farm grows with the country ----
+    if (lv >= 2) {                                   // flowers along the front edges
+      for (let i = 0; i < 22; i++) {
+        const u = (i + .5) / 22, left = i < 11, a = left ? L : B, b = left ? B : Rc, k = left ? i / 11 : (i - 11) / 11;
+        const x = a[0] + (b[0] - a[0]) * (k + .045), y = a[1] + (b[1] - a[1]) * (k + .045) - 3;
+        const col = ['#F28CA8', '#F6C744', '#FFFFFF', '#B48CF2', '#FF9F6B'][i % 5];
+        out += `<path d="M${f(x)} ${f(y)} v-7" stroke="#467F38" stroke-width="1.6"/><circle cx="${f(x)}" cy="${f(y - 8)}" r="3.6" fill="${col}"/><circle cx="${f(x)}" cy="${f(y - 8)}" r="1.3" fill="#F2C14E"/>`;
+        void u;
+      }
+    }
+    if (lv >= 3) {                                   // a wooden fence along the back
+      const fence = (a, b, n) => { let s = ''; for (let i = 0; i <= n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n;
+        s += `<path d="M${f(x - 2.5)} ${f(y)} V${f(y - 26)} L${f(x)} ${f(y - 30)} L${f(x + 2.5)} ${f(y - 26)} V${f(y)} Z" fill="#EAD5B3" stroke="#B58E60" stroke-width="1"/>`; }
+        return `<path d="M${f(a[0])} ${f(a[1] - 18)} L${f(b[0])} ${f(b[1] - 18)} M${f(a[0])} ${f(a[1] - 8)} L${f(b[0])} ${f(b[1] - 8)}" stroke="#C9A273" stroke-width="3"/>` + s; };
+      out += fence(L, T, rows) + fence(T, Rc, COLS);
+    }
+    // ---- the trees (back to front), name tags, water drops ----
+    const order = trees.map((t, i) => [t, i]).sort((a, b) => (a[0].x + a[0].y) - (b[0].x + b[0].y) || a[0].x - b[0].x);
+    let tags = '';                                   // name tags go on top of every tree, so a tree in front never hides a name
+    for (const [t, i] of order) {
+      const [cx, cy] = at(t.x, t.y), w = TW * 1.18, h = w * 214 / 240, top = cy + 4 - h * .93, sel = o.sel === i;
+      out += `<g class="land-tree${sel ? ' sel' : ''}${t.mine ? ' mine' : ''}" data-act="landTree" data-v="${i}" role="button" tabindex="0" aria-label="${esc(t.name)}'s coffee tree, ${t.points} leaves">`;
+      if (sel || t.mine) out += `<ellipse cx="${f(cx)}" cy="${f(cy + 2)}" rx="${f(TW * .4)}" ry="${f(TH * .36)}" fill="none" stroke="${sel ? '#FFF4DC' : '#E9B872'}" stroke-width="${sel ? 3 : 2}" stroke-dasharray="${sel ? '' : '6 4'}"/>`;
+      // (renamed class: the page's .ctree size rules are for trees standing alone, not trees inside this picture)
+      out += window.CoffeeTree ? CoffeeTree.svg(t.points, { ground: true, attrs: `x="${f(cx - w / 2)}" y="${f(top)}" width="${f(w)}" height="${f(h)}" preserveAspectRatio="xMidYMax meet"` })
+        .replace('class="ctree', 'class="land-ctree') : '';
+      if (t.season > 1) out += `<text x="${f(cx + w * .3)}" y="${f(top + 16)}" font-size="13" text-anchor="middle">☕</text>`;
+      if (t.watered) out += `<path class="land-drop" d="M${f(cx - w * .32)} ${f(top + 6)} c3 5 5 8 5 11 a5 5 0 0 1 -10 0 c0 -3 2 -6 5 -11z" fill="#8FCBF2" stroke="#fff" stroke-width="1"/>`;
+      const label = (t.name || '').length > 11 ? t.name.slice(0, 10) + '…' : (t.name || '');
+      const tag = `${label}${t.teacher ? ' · 선생님' : ''}`, tw = Math.max(46, tag.length * 8.2 + 18);
+      const bg = t.mine ? '#E9B872' : t.teacher ? '#6A3FD1' : 'rgba(43,29,21,.82)', fg = t.mine ? '#2B1D15' : '#FFF4DC';
+      tags += `<g class="land-tag" data-act="landTree" data-v="${i}"><rect x="${f(cx - tw / 2)}" y="${f(cy + 10)}" width="${f(tw)}" height="20" rx="10" fill="${bg}"${sel ? ' stroke="#FFF4DC" stroke-width="2"' : ''}/>` +
+             `<text x="${f(cx)}" y="${f(cy + 24)}" text-anchor="middle" font-family="'Noto Sans KR', system-ui, sans-serif" font-size="11.5" font-weight="700" fill="${fg}">${esc(tag)}</text></g>`;
+      out += `</g>`;
+    }
+    out += tags;
+    // ---- level 4+: lanterns on the corners; level 5: a little café and a pond beside the field ----
+    const deco = (key, x, y, s) => window.CoffeeFarm ? `<g transform="translate(${f(x)} ${f(y)}) scale(${s})">${CoffeeFarm.itemArt(key, {})}</g>` : '';
+    if (lv >= 4) out += deco('lantern', L[0] + 18, L[1] - 4, .5) + deco('lantern', T[0], T[1] - 6, .45) + deco('lantern', Rc[0] - 18, Rc[1] - 4, .5);
+    if (lv >= 5) out += deco('cafe', L[0] + 10, B[1] + SLAB + 10, .55) + deco('pond', Rc[0] - 30, B[1] + SLAB + 8, .6);
+    // farm sign hanging in the top-left corner, clear of the trees
+    const sign = `${o.country || ''} Coffee Farm`, sw = Math.max(120, sign.length * 8.4 + 26);
+    out += `<g transform="translate(${f(24 + sw / 2)} 62)"><path d="M${f(-sw / 2 + 14)} -34 L${f(-sw / 2 + 24)} -60 M${f(sw / 2 - 14)} -34 L${f(sw / 2 - 24)} -60" stroke="#7A4E30" stroke-width="2"/>
+      <rect x="${f(-sw / 2)}" y="-34" width="${f(sw)}" height="30" rx="7" fill="#C99460" stroke="#7A4E30" stroke-width="2.5"/>
+      <text x="0" y="-13" text-anchor="middle" font-family="Jua, 'Noto Sans KR', sans-serif" font-size="16" fill="#3A2416">${esc(sign)}</text></g>`;
 
-    function size() {
-      const w = el.clientWidth || 640, h = o.compact ? Math.round(Math.min(520, Math.max(340, w * .72))) : Math.round(Math.min(620, Math.max(380, w * .68)));
-      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      const first = !W;
-      W = w; H = h; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-      cv.style.width = w + 'px'; cv.style.height = h + 'px';
-      fitS = Math.min(W / 74, H / (64 * TILT));
-      if (first) home(); else cam.s = Math.max(cam.s, fitS * .9);
-      kick();
-    }
-    // the first view: my tree, else my country's village, else the whole island
-    function home() {
-      const me = idx.me, mineV = [...idx.village.values()].find(v => v.c === o.mine);
-      if (me && me.tile) { const [x, y] = hexXY(me.tile[0], me.tile[1]); cam = { x, y, s: Math.max(fitS * 2.6, 26) }; }
-      else if (mineV) { const [x, y] = hexXY(mineV.q, mineV.r); cam = { x, y, s: Math.max(fitS * 2.2, 22) }; }
-      else cam = { x: 0, y: 0, s: fitS };
-    }
-
-    // ---------- drawing ----------
-    function hexPath(cx, cy, s, grow = 0) {
-      ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = Math.PI / 180 * (30 + 60 * i), x = cx + Math.cos(a) * s * (1 + grow), y = cy + Math.sin(a) * s * (1 + grow) * TILT;
-        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-      }
-      ctx.closePath();
-    }
-    function corner(cx, cy, s, i) { const a = Math.PI / 180 * (30 + 60 * (i % 6)); return [cx + Math.cos(a) * s, cy + Math.sin(a) * s * TILT]; }
-
-    function draw(now) {
-      const t = (now - t0) / 1000, s = cam.s, still = reduced();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // sea
-      let g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, '#5FB3C9'); g.addColorStop(1, '#2F7E9A');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      // light on the water
-      if (!still) for (let i = 0; i < 9; i++) {
-        const y = ((i * 97 + t * 14) % (H + 40)) - 20, x = (i * 173) % W;
-        ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 14, y - 4, x + 28, y); ctx.stroke();
-      }
-      const tiles = islandTiles(), margin = s * 3;
-      const vis = tiles.filter(([q, r]) => { const [x, y] = toScreen(...hexXY(q, r)); return x > -margin && x < W + margin && y > -margin && y < H + margin * 1.6; });
-      // shallow water around the coast
-      ctx.fillStyle = 'rgba(160,224,232,.55)';
-      vis.forEach(([q, r]) => { if (coast(q, r)) { const [x, y] = toScreen(...hexXY(q, r)); hexPath(x, y + s * THICK * .6, s, .55); ctx.fill(); } });
-      const detail = s > 13, labels = [];
-      for (const [q, r] of vis) {
-        const k = K(q, r), [x, y] = toScreen(...hexXY(q, r));
-        const tree = idx.tree.get(k), vil = idx.village.get(k), ctry = idx.owner.get(k), isCoast = coast(q, r);
-        // side of the tile (earth)
-        const c0 = corner(x, y, s, 0), c1 = corner(x, y, s, 1), c2 = corner(x, y, s, 2), dh = s * THICK;
-        ctx.beginPath(); ctx.moveTo(...c0); ctx.lineTo(...c1); ctx.lineTo(...c2);
-        ctx.lineTo(c2[0], c2[1] + dh); ctx.lineTo(c1[0], c1[1] + dh); ctx.lineTo(c0[0], c0[1] + dh); ctx.closePath();
-        ctx.fillStyle = isCoast ? '#C9A66B' : '#7A5236'; ctx.fill();
-        // top of the tile
-        const h = hash(q, r, 7);
-        hexPath(x, y, s * .985);
-        ctx.fillStyle = vil ? '#E8DCC6' : isCoast ? '#EAD9A8' : `hsl(${92 + (h % 14) - 7}, ${40 + (h % 10)}%, ${54 + (h % 8)}%)`;
-        ctx.fill();
-        if (ctry && !vil) {                                       // a learner's farm plot: tinted soil with rows
-          hexPath(x, y, s * .985); ctx.fillStyle = countryColor(ctry, 50, .28); ctx.fill();
-          if (detail) { ctx.strokeStyle = 'rgba(92,60,36,.22)'; ctx.lineWidth = Math.max(1, s * .05);
-            for (let j = -1; j <= 1; j++) { ctx.beginPath(); ctx.moveTo(x - s * .55, y + j * s * .32 * TILT); ctx.lineTo(x + s * .55, y + j * s * .32 * TILT); ctx.stroke(); } }
-        }
-        if (vil) { hexPath(x, y, s * .985); ctx.fillStyle = countryColor(vil.c, 50, .22); ctx.fill(); }
-        // country borders
-        if (ctry) {
-          ctx.strokeStyle = countryColor(ctry, 34, .95); ctx.lineWidth = Math.max(1.5, s * .1); ctx.lineCap = 'round';
-          for (let i = 0; i < 6; i++) {
-            const n = K(q + DIRS[i][0], r + DIRS[i][1]);
-            if (idx.owner.get(n) !== ctry) { const a = corner(x, y, s * .93, i), b = corner(x, y, s * .93, i + 1); ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
-          }
-        }
-        // wild land: bushes, flowers, stones
-        if (!ctry && !vil && detail && !isCoast) decor(x, y, s, q, r);
-        // claim mode: free tiles next to my country glow
-        if (o.claim && idx.front.has(k)) {
-          const pulse = still ? .6 : .45 + .35 * Math.sin(t * 3 + (q + r) * .4);
-          hexPath(x, y, s * .9); ctx.fillStyle = `rgba(255,236,170,${pulse * .55})`; ctx.fill();
-          ctx.setLineDash([s * .18, s * .12]); ctx.strokeStyle = '#B8741A'; ctx.lineWidth = Math.max(1.5, s * .08); ctx.stroke(); ctx.setLineDash([]);
-          if (s > 16) { ctx.fillStyle = '#8A5300'; ctx.font = `700 ${Math.round(s * .55)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', x, y); }
-        }
-        if (sel && sel[0] === q && sel[1] === r) { hexPath(x, y, s * .96); ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = Math.max(2, s * .12); ctx.stroke(); }
-        // what stands on the tile
-        if (tree) drawTree(tree, x, y, s, t, still);
-        if (vil) { drawVillage(vil, x, y, s, t, still); labels.push({ v: vil, x, y }); }
-      }
-      // village names on top of everything
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (const { v, x, y } of labels) {
-        const mine = v.c === o.mine, big = s > 9 || mine || (sel && idx.village.get(K(sel[0], sel[1])) === v);
-        if (!big) continue;
-        const fs = Math.max(11, Math.min(14, s * .5)), txt = (mine ? '★ ' : '') + v.c;
-        ctx.font = `700 ${fs}px "Noto Sans KR", system-ui, sans-serif`;
-        const w = ctx.measureText(txt).width + 14, ly = y - s * 2.5;
-        ctx.fillStyle = mine ? '#E9B872' : 'rgba(43,29,21,.86)';
-        rr(x - w / 2, ly - fs * .8, w, fs * 1.6, fs * .8); ctx.fill();
-        ctx.fillStyle = mine ? '#2B1D15' : '#FFF4DC'; ctx.fillText(txt, x, ly + 1);
-      }
-    }
-    const coast = (q, r) => DIRS.some(([dq, dr]) => !idx.tile.has(K(q + dq, r + dr)));
-    function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
-    function decor(x, y, s, q, r) {
-      const h = hash(q, r, 3);
-      if (h < 16) {                                               // a wild bush
-        ctx.fillStyle = '#4E8A3E'; ctx.beginPath(); ctx.ellipse(x - s * .15, y - s * .08, s * .22, s * .16, 0, 0, 7); ctx.fill();
-        ctx.fillStyle = '#5FA048'; ctx.beginPath(); ctx.ellipse(x + s * .08, y - s * .14, s * .18, s * .14, 0, 0, 7); ctx.fill();
-      } else if (h < 24) {                                        // flowers
-        ['#F6E27A', '#F2A7B8', '#FFFFFF'].forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + (i - 1) * s * .22, y + ((i % 2) - .5) * s * .14, s * .065, 0, 7); ctx.fill(); });
-      } else if (h < 29) {                                        // a stone
-        ctx.fillStyle = '#A9A39A'; ctx.beginPath(); ctx.ellipse(x + s * .1, y, s * .2, s * .12, 0, 0, 7); ctx.fill();
-        ctx.fillStyle = '#C8C2B8'; ctx.beginPath(); ctx.ellipse(x + s * .05, y - s * .03, s * .1, s * .06, 0, 0, 7); ctx.fill();
-      }
-    }
-    function drawTree(tr, x, y, s, t, still) {
-      const idle = (o.data && o.data.idle_days) || 30;
-      const dry = tr.dry >= idle - 9 ? 2 : tr.dry >= 7 ? 1 : 0;
-      const img = sprite(tr.p, dry);
-      const w = s * 2.35, h = w * 214 / 240, bx = x - w / 2, by = y + s * .42 - h;
-      if (tr.me) {                                                // my tile: a warm glow
-        const gl = ctx.createRadialGradient(x, y, 0, x, y, s * 1.2); gl.addColorStop(0, 'rgba(255,226,140,.65)'); gl.addColorStop(1, 'rgba(255,226,140,0)');
-        ctx.fillStyle = gl; ctx.beginPath(); ctx.ellipse(x, y, s * 1.2, s * 1.2 * TILT, 0, 0, 7); ctx.fill();
-      }
-      if (img) ctx.drawImage(img, bx, by, w, h);
-      else { ctx.fillStyle = '#3B7A40'; ctx.beginPath(); ctx.arc(x, y - s * .4, s * .3, 0, 7); ctx.fill(); }
-      if (tr.w && s > 8) {                                        // watered in the last 24 hours: drops
-        for (let i = 0; i < 3; i++) {
-          const ph = still ? (i + 1) / 4 : ((t * .9 + i / 3) % 1);
-          const dx = x + (i - 1) * s * .28, dy = by + h * .05 + ph * h * .45;
-          ctx.globalAlpha = still ? .9 : Math.sin(ph * Math.PI);
-          ctx.fillStyle = '#7FC4F0'; ctx.beginPath(); ctx.moveTo(dx, dy - s * .12); ctx.quadraticCurveTo(dx + s * .08, dy, dx, dy + s * .05); ctx.quadraticCurveTo(dx - s * .08, dy, dx, dy - s * .12); ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-      }
-      if (tr.me) {                                                // ⭐ only I see it
-        const bob = still ? 0 : Math.sin(t * 2.4) * s * .08, sy = by - s * .15 + bob;
-        star(x, sy, Math.max(6, s * .32));
-      }
-    }
-    function star(x, y, R) {
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? R * .45 : R; ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
-      ctx.closePath(); ctx.fillStyle = '#FFD45E'; ctx.fill(); ctx.lineWidth = Math.max(1, R * .18); ctx.strokeStyle = '#8A5A00'; ctx.stroke();
-    }
-    // ---------- the village on a country's capital tile ----------
-    function drawVillage(v, x, y, s, t, still) {
-      const lv = levelOf(v.diaries), col = countryColor(v.c, 48), dark = countryColor(v.c, 30);
-      const u = s / 10;                                           // 1 tile = 10 u wide-ish
-      const base = y + u * 1.2;
-      const flag = (fx, fy, hgt) => {                              // pole + waving flag in the country colour
-        ctx.strokeStyle = '#4A3426'; ctx.lineWidth = Math.max(1, u * .5);
-        ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - hgt); ctx.stroke();
-        const wv = still ? 0 : Math.sin(t * 4) * u * .6;
-        ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(fx, fy - hgt); ctx.quadraticCurveTo(fx + u * 3, fy - hgt - u + wv, fx + u * 6, fy - hgt + wv * .5);
-        ctx.lineTo(fx + u * 6, fy - hgt + u * 3.4 + wv * .5); ctx.quadraticCurveTo(fx + u * 3, fy - hgt + u * 2.4 + wv, fx, fy - hgt + u * 3.4); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#FFF4DC'; ctx.beginPath(); ctx.arc(fx + u * 3, fy - hgt + u * 1.7 + wv * .7, u * .8, 0, 7); ctx.fill();
-      };
-      const house = (hx, hy, w, hh, wall, roof) => {
-        ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(hx, hy + u * .3, w * .62, w * .2, 0, 0, 7); ctx.fill();
-        ctx.fillStyle = wall; ctx.fillRect(hx - w / 2, hy - hh, w, hh);
-        ctx.fillStyle = 'rgba(0,0,0,.08)'; ctx.fillRect(hx, hy - hh, w / 2, hh);
-        ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(hx - w * .62, hy - hh); ctx.lineTo(hx, hy - hh - w * .5); ctx.lineTo(hx + w * .62, hy - hh); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#5A3A26'; ctx.fillRect(hx - w * .1, hy - hh * .55, w * .2, hh * .55);
-      };
-      const smoke = (sx, sy) => {
-        if (!v.watered) return;
-        for (let i = 0; i < 3; i++) {
-          const ph = still ? (i + 1) / 4 : ((t * .35 + i / 3) % 1);
-          ctx.fillStyle = `rgba(245,240,232,${(1 - ph) * .75})`;
-          ctx.beginPath(); ctx.arc(sx + Math.sin(ph * 5 + i) * u * 1.2, sy - ph * u * 9, u * (0.8 + ph * 1.6), 0, 7); ctx.fill();
-        }
-      };
-      if (lv === 0) { flag(x - u, base, u * 9); return; }
-      if (lv === 1) { house(x + u * .5, base, u * 7, u * 4.2, '#E9D2A6', '#8C5A33'); flag(x - u * 5, base, u * 10); smoke(x + u * 2, base - u * 7); return; }
-      if (lv === 2) {                                             // roastery: a long building with a chimney
-        house(x + u, base, u * 10, u * 5, '#D9B98C', '#6B4226');
-        ctx.fillStyle = '#8C5A33'; ctx.fillRect(x + u * 3.5, base - u * 11, u * 1.8, u * 4.6);
-        smoke(x + u * 4.4, base - u * 11.5); flag(x - u * 6, base, u * 11); return;
-      }
-      if (lv === 3) {                                             // café: striped awning
-        house(x + u, base, u * 10, u * 6, '#F4E7CF', '#4A3426');
-        for (let i = 0; i < 5; i++) { ctx.fillStyle = i % 2 ? '#FFF7E6' : col; ctx.fillRect(x - u * 4 + i * u * 2, base - u * 4.6, u * 2, u * 1.6); }
-        ctx.fillStyle = '#5A3A26'; ctx.beginPath(); ctx.arc(x + u * 5.5, base - u * .4, u * .9, 0, 7); ctx.fill();
-        smoke(x + u * 3, base - u * 12); flag(x - u * 6, base, u * 12); return;
-      }
-      // clock tower
-      house(x - u * 2.5, base, u * 7, u * 4.5, '#F4E7CF', '#6B4226');
-      ctx.fillStyle = '#E6D2B0'; ctx.fillRect(x + u * 2, base - u * 15, u * 4.5, u * 15);
-      ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(x + u * 1.4, base - u * 15); ctx.lineTo(x + u * 4.25, base - u * 19.5); ctx.lineTo(x + u * 7.1, base - u * 15); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#FFFDF5'; ctx.beginPath(); ctx.arc(x + u * 4.25, base - u * 11.5, u * 1.6, 0, 7); ctx.fill();
-      ctx.strokeStyle = '#2B1D15'; ctx.lineWidth = Math.max(1, u * .3);
-      const m = still ? 0 : t * .5; ctx.beginPath(); ctx.moveTo(x + u * 4.25, base - u * 11.5); ctx.lineTo(x + u * 4.25 + Math.cos(m) * u, base - u * 11.5 + Math.sin(m) * u); ctx.stroke();
-      smoke(x - u * 1, base - u * 9); flag(x - u * 7.5, base, u * 12);
-    }
-
-    // ---------- loop ----------
-    function step(now) {
-      raf = 0;
-      if (!el.isConnected || !W) return;
-      let moving = false;
-      if (fly) {
-        const k = Math.min(1, (now - fly.t) / fly.ms), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-        cam = { x: fly.a.x + (fly.b.x - fly.a.x) * e, y: fly.a.y + (fly.b.y - fly.a.y) * e, s: fly.a.s + (fly.b.s - fly.a.s) * e };
-        if (k >= 1) fly = null; moving = true;
-      }
-      draw(now);
-      if (visible && !document.hidden && (moving || !reduced())) raf = requestAnimationFrame(step);
-    }
-    function kick() { if (!raf) raf = requestAnimationFrame(step); }
-    onSprite = kick;
-    const clampCam = () => {
-      cam.s = Math.max(fitS * .85, Math.min(70, cam.s));
-      cam.x = Math.max(-40, Math.min(40, cam.x)); cam.y = Math.max(-34, Math.min(34, cam.y));
-    };
-    function zoomAt(f, sx = W / 2, sy = H / 2) {
-      const bx = cam.x + (sx - W / 2) / cam.s, by = cam.y + (sy - H / 2) / (cam.s * TILT);
-      cam.s *= f; clampCam();
-      cam.x = bx - (sx - W / 2) / cam.s; cam.y = by - (sy - H / 2) / (cam.s * TILT); clampCam(); fly = null; kick();
-    }
-
-    // ---------- pointer ----------
-    const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    function info(q, r) {
-      const k = K(q, r);
-      if (!idx.tile.has(k)) return null;
-      const tree = idx.tree.get(k), vil = idx.village.get(k);
-      return { q, r, tree: tree || null, village: vil || null, frontier: idx.front.has(k), type: vil ? 'village' : tree ? 'tree' : 'empty' };
-    }
-    function choose(q, r) {
-      const i = info(q, r); sel = i ? [q, r] : null; kick();
-      if (o.onSelect) o.onSelect(i);
-    }
-    cv.addEventListener('pointerdown', e => {
-      cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, at(e)); fly = null;
-      if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: cam.s }; drag = null; }
-      else drag = { p: at(e), moved: 0 };
-      el.classList.add('dragging'); tip.hidden = true;
-    });
-    cv.addEventListener('pointermove', e => {
-      const p = at(e);
-      if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, p);
-      if (pinch && ptrs.size === 2) {
-        const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        zoomAt((pinch.s * d / pinch.d) / cam.s, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); return;
-      }
-      if (drag) {
-        const dx = p[0] - drag.p[0], dy = p[1] - drag.p[1];
-        cam.x -= dx / cam.s; cam.y -= dy / (cam.s * TILT); clampCam();
-        drag.moved += Math.abs(dx) + Math.abs(dy); drag.p = p; kick(); return;
-      }
-      if (e.pointerType === 'mouse') {
-        const [q, r] = toHex(p[0], p[1] + cam.s * .3), i = info(q, r);
-        const key = i ? K(q, r) : null;
-        if (key !== hover) { hover = key; cv.style.cursor = i && i.type !== 'empty' || (i && i.frontier && o.claim) ? 'pointer' : 'grab'; }
-        if (i && i.type !== 'empty') { tip.innerHTML = tipText(i); tip.hidden = false; tip.style.left = p[0] + 'px'; tip.style.top = p[1] + 'px'; }
-        else tip.hidden = true;
-      }
-    });
-    const up = e => {
-      const tap = drag && drag.moved < 6, p = at(e);
-      ptrs.delete(e.pointerId);
-      if (ptrs.size < 2) pinch = null;
-      if (tap) {
-        const now = performance.now();
-        if (now - lastTap < 300) zoomAt(1.8, p[0], p[1]);         // double tap: zoom in
-        else { const [q, r] = toHex(p[0], p[1] + cam.s * .3); choose(q, r); }
-        lastTap = now;
-      }
-      if (!ptrs.size) { drag = null; el.classList.remove('dragging'); }
-    };
-    cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); drag = null; pinch = null; el.classList.remove('dragging'); });
-    cv.addEventListener('pointerleave', () => { tip.hidden = true; hover = null; });
-    cv.addEventListener('wheel', e => {
-      if (!(e.ctrlKey || e.metaKey)) { el.classList.add('hint'); clearTimeout(el._h); el._h = setTimeout(() => el.classList.remove('hint'), 1200); return; }
-      e.preventDefault(); const p = at(e); zoomAt(Math.exp(-e.deltaY * .0025), p[0], p[1]);
-    }, { passive: false });
-    cv.addEventListener('keydown', e => {
-      const m = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key];
-      if (m) { e.preventDefault(); cam.x += m[0]; cam.y += m[1]; clampCam(); kick(); }
-      if (e.key === '+' || e.key === '=') zoomAt(1.25); if (e.key === '-') zoomAt(.8);
-    });
-    el.querySelector('.land-ctrl').addEventListener('click', e => {
-      const b = e.target.closest('[data-z]'); if (!b) return;
-      const z = +b.dataset.z; if (z) zoomAt(z > 0 ? 1.35 : 1 / 1.35); else api.flyTo(0, 0, false);
-    });
-    function tipText(i) {
-      const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-      if (i.village) { const v = i.village, L = LEVELS[levelOf(v.diaries)]; return `<b>${esc(v.c)} village</b><br>${L.icon} ${L.name} · ${v.trees} coffee tree${v.trees === 1 ? '' : 's'}`; }
-      if (i.tree) { const t = i.tree; return `<b>${t.me ? '⭐ Your coffee tree' : 'A learner from ' + esc(t.c)}</b><br>${t.p} leaves${t.w ? ' · 💧 watered today' : t.dry >= 7 ? ' · thirsty' : ''}`; }
-      return '';
-    }
-
-    // ---------- life cycle ----------
-    const ro = window.ResizeObserver ? new ResizeObserver(() => { if (el.clientWidth && Math.abs(el.clientWidth - W) > 1) size(); }) : null;
-    if (ro) ro.observe(el);
-    const io = window.IntersectionObserver ? new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible) kick(); }) : null;
-    if (io) io.observe(el);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
-
-    const api = {
-      el,
-      update(n) {
-        const hadData = !!(o.data && o.data.trees);
-        o = Object.assign(o, n); idx = build();
-        if (!hadData && o.data && o.data.trees && W) home();     // first real data: start where my tree is
-        kick();
-      },
-      flyTo(q, r, zoomed = true) {
-        const [x, y] = hexXY(q, r), b = { x, y, s: zoomed ? Math.max(cam.s, fitS * 2.6, 26) : fitS };
-        if (reduced() || !W) { cam = b; kick(); return; }
-        fly = { a: { ...cam }, b, t: performance.now(), ms: 850 }; kick();
-      },
-      select(q, r) { choose(q, r); },
-      zoom(dir) { zoomAt(dir > 0 ? 1.35 : 1 / 1.35); },
-      wake() { if (el.clientWidth && Math.abs(el.clientWidth - W) > 1) size(); kick(); }
-    };
-    requestAnimationFrame(() => size());
-    return api;
+    return `<svg class="land-svg ${tod}" viewBox="0 0 ${f(W)} ${f(H)}" width="${f(W)}" height="${f(H)}" role="img" aria-label="${esc(o.country)} coffee farm with ${trees.length} trees">${out}</svg>`;
   }
 
-  window.CoffeeLand = { create, islandTiles, anchor, LEVELS, levelOf, countryColor };
+  window.CountryLand = { svg, level, LEVELS };
 })();
