@@ -1018,13 +1018,13 @@ function sHome(){
 }
 /* Home: the newest diaries from other learners (examples fill in while the community is small). */
 function communityPeek(){
-  const others = withSamples(st.diaries).filter(d => d.author_id !== st.me.id).slice(0, 3);
+  const others = st.diaries.filter(d => d.author_id !== st.me.id).slice(0, 3);
   if(!others.length) return '';
   return `<section class="card">
     <div class="row between"><h2>From other learners <span class="ko-sub">다른 학습자들의 일기</span></h2>
       <button class="btn small" data-act="go" data-v="diary">See all</button></div>
     <div class="peek-list">${others.map(d => `<button class="peek" data-act="peekDiary" data-v="${d.id}">
-      <span class="small"><b>${esc(d.author ? d.author.display_name : '')}</b> <span class="muted">· ${esc(d.author ? d.author.country : '')} · ${esc(shortDate(d.local_date))}</span>${d.sample ? ' <span class="chip sample-chip">Example</span>' : ''}</span>
+      <span class="small"><b>${esc(d.author ? d.author.display_name : '')}</b> <span class="muted">· ${esc(d.author ? d.author.country : '')} · ${esc(shortDate(d.local_date))}</span></span>
       <span class="text lp-clamp two">${esc(d.body)}</span>
       <span class="small muted">${hasTeacher(d) ? '✓ Teacher checked' : d.corrections.length ? `${d.corrections.length} correction${d.corrections.length > 1 ? 's' : ''}` : 'Waiting for correction'} · ♡ ${d.like_count}</span>
     </button>`).join('')}</div>
@@ -1052,14 +1052,6 @@ function sToday(){
       ${a.sentence || mine ? '<button class="btn" data-act="useInDiary">Use it in today\'s diary →</button>' : ''}</div>
   </section>`;
 }
-/* While the community is small, example diaries (samples.js) fill the feed up to SampleDiaries.FILL_UP_TO.
-   They fade out by themselves as real diaries come in. Likes on them stay in this browser only. */
-function withSamples(real){
-  if(!window.SampleDiaries) return real;
-  const need = SampleDiaries.FILL_UP_TO - real.length; if(need <= 0) return real;
-  return real.concat(SampleDiaries.list(todayStr(), need)).sort((a, b) => b.created_at.localeCompare(a.created_at));
-}
-const sampleLiked = d => !!(ui.sampleLikes && ui.sampleLikes.has(d.id));
 /* 🔒 private / 🌏 community diaries (012_private_diaries_and_world.sql). Before 012 runs, none of this shows. */
 const VIS = {
   public:  { icon:'🌏', name:'Community', ko:'커뮤니티 공개', desc:'Other learners can read it, like it and learn from it.' },
@@ -1089,7 +1081,6 @@ function visSwitch(d){
     <button class="linkish small" data-act="setVis" data-v="${next}" data-id="${d.id}">${next === 'private' ? '🔒 Make it private' : '🌏 Share with the community'}</button></div>`;
 }
 function diaryCard(d){
-  if(d.sample) return sampleCard(d);
   const mine = d.author_id === st.me.id, open = ui.openDiary === d.id;
   const status = hasTeacher(d) ? '<span class="chip teacher">Teacher checked · 선생님 첨삭</span>'
     : d.corrections.length ? `<span class="chip accent">${d.corrections.length} correction${d.corrections.length > 1 ? 's' : ''}</span>`
@@ -1119,25 +1110,10 @@ function diaryCard(d){
       <button class="btn small" data-act="like" data-v="${d.id}" aria-pressed="${st.myLikes.has(d.id)}" aria-label="Like">${st.myLikes.has(d.id) ? '♥' : '♡'} ${d.like_count}</button></span></div>
     ${body}</article>`;
 }
-function sampleCard(d){
-  const open = ui.openDiary === d.id, c = d.corrections[0], liked = sampleLiked(d);
-  return `<article class="diary sample">
-    <div class="row between"><span class="small"><b>${esc(d.author.display_name)}</b> <span class="muted">· ${esc(d.author.country)} · ${esc(shortDate(d.local_date))}</span>
-      <span class="chip sample-chip" title="An example diary to show how coffeetalking works">Example</span></span>
-      ${c ? '<span class="chip teacher">Teacher checked · 선생님 첨삭</span>' : '<span class="chip warn">Waiting for correction</span>'}</div>
-    ${d.prompt ? `<span class="small muted">주제: ${esc(d.prompt)}</span>` : ''}
-    <p class="text">${esc(d.body)}</p>
-    <div class="row between"><button class="linkish small" data-act="toggleDiary" data-v="${d.id}">${open ? 'Hide details' : 'See corrections'}</button>
-      <button class="btn small" data-act="like" data-v="${d.id}" aria-pressed="${liked}" aria-label="Like">${liked ? '♥' : '♡'} ${d.like_count + (liked ? 1 : 0)}</button></div>
-    ${open ? (c ? `<div class="corr teacher"><div class="row"><b class="small">${esc(c.author.display_name)}</b><span class="chip teacher">Teacher</span></div>
-      <p class="diff">${diffWords(d.body, c.body)}</p>${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}</div>` : '<p class="small muted">The teacher will correct it soon.</p>') : ''}
-  </article>`;
-}
 function sDiary(){
   const t = todayStr(), p = ui.diaryPrompt || todayPrompt().ko;
   const mineToday = st.diaries.find(d => d.author_id === st.me.id && d.local_date === t);
   let list = st.diaries;
-  if(ui.feedTab === 'all') list = withSamples(list);
   if(ui.feedTab === 'pending' && !canCorrect()) ui.feedTab = 'all';   // 'Needs correction' is only for the teacher and helpers
   if(ui.feedTab === 'pending') list = list.filter(d => !d.corrections.length && d.author_id !== st.me.id);
   if(ui.feedTab === 'mine') list = list.filter(d => d.author_id === st.me.id);
@@ -2524,12 +2500,11 @@ const actions = {
     await q(sb.from('prompts').insert(DIARY_PROMPTS.map((p, i) => ({ ko:p.ko, en:p.en, sort:i + 1 }))));
     await refresh('content'); toast(`일기 주제 ${DIARY_PROMPTS.length}개로 바꿨어요.`);
   },
-  peekDiary(v){ ui.studentView = 'diary'; ui.feedTab = 'all'; ui.openDiary = /^sample-/.test(v) ? v : +v; render();
+  peekDiary(v){ ui.studentView = 'diary'; ui.feedTab = 'all'; ui.openDiary = +v; render();
     setTimeout(() => document.querySelector(`[data-act="toggleDiary"][data-v="${v}"]`)?.closest('.diary')?.scrollIntoView({ behavior:'smooth', block:'center' }), 50);
     return 'noRender'; },
-  toggleDiary(v){ const id = /^sample-/.test(v) ? v : +v; ui.openDiary = ui.openDiary === id ? null : id; ui.suggestFor = null; },
+  toggleDiary(v){ const id = +v; ui.openDiary = ui.openDiary === id ? null : id; ui.suggestFor = null; },
   async like(v){
-    if(/^sample-/.test(v)){ const s = ui.sampleLikes || (ui.sampleLikes = new Set()); s.has(v) ? s.delete(v) : s.add(v); return 'keep'; }   // example diary: only in this browser
     const id = +v;
     if(st.myLikes.has(id)) await q(sb.from('diary_likes').delete().eq('diary_id', id).eq('user_id', st.me.id));
     else await q(sb.from('diary_likes').insert({ diary_id:id }));

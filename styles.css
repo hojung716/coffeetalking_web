@@ -268,7 +268,6 @@ ins.pop{animation-delay:.25s}
 .feel{display:inline-grid;justify-items:center;line-height:1.15;font:inherit;font-size:14px;font-weight:500;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px 10px;cursor:pointer;color:var(--ink)}
 .feel small{font-size:10px;color:var(--muted);font-weight:400}
 .feel:hover{border-color:var(--crema);background:#FFF8EC}
-.sample-chip{margin-left:6px;background:var(--sunk);color:var(--muted);font-size:11px;padding:1px 8px}
 /* landing demos: longer diaries, cut after a few lines with "…" */
 .lp-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;white-space:normal;line-height:1.6}
 .lp-clamp.two{-webkit-line-clamp:2;line-clamp:2}
