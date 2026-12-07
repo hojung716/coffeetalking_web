@@ -61,7 +61,9 @@ function textTexture(w, h, draw) {
 export function createMascot(container, options = {}) {
   const opts = Object.assign({
     expression: 'neutral', growth: 0.35, turn: -0.3, holdBean: true,
-    interactive: true, fallbackSrc: null
+    interactive: true, fallbackSrc: null,
+    framing: 'full',      // 'full' = the whole squirrel and tail · 'portrait' = head and chest, for profile pictures
+    pixelRatio: null      // null = the screen's own (at most 2)
   }, options);
   const reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const amp = reduceMotion ? 0 : 1;
@@ -72,7 +74,7 @@ export function createMascot(container, options = {}) {
   } catch (err) {
     return fallback(container, opts);
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(opts.pixelRatio || Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -85,7 +87,9 @@ export function createMascot(container, options = {}) {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 60);
-  const target = new THREE.Vector3(0.45, 1.9, 0);
+  const portrait = opts.framing === 'portrait';
+  const target = portrait ? new THREE.Vector3(0.2, 2.3, 0) : new THREE.Vector3(0.45, 1.9, 0);
+  const halfH = portrait ? 1.95 : 2.25, halfW = portrait ? 1.95 : 2.0;
   const camDir = new THREE.Vector3(0.05, 0.08, 1).normalize();
 
   const hemi = new THREE.HemisphereLight(0xfff4e2, 0x9a7352, 1.6); scene.add(hemi);
@@ -520,7 +524,7 @@ export function createMascot(container, options = {}) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const dist = Math.max(2.25 / tanH, 2.0 / (tanH * camera.aspect)) * 1.04;
+    const dist = Math.max(halfH / tanH, halfW / (tanH * camera.aspect)) * 1.04;
     camera.position.copy(target).addScaledVector(camDir, dist);
     camera.lookAt(target);
     camera.updateProjectionMatrix();
@@ -620,6 +624,9 @@ export function createMascot(container, options = {}) {
     stop: finishActive,
     setGrowth(g) { growth = clamp01(g); sizeSprout(headSprout, growth); wake(); },
     setHoldBean(v) { holdBean = !!v; if (!active) bean.visible = holdBean; wake(); },
+    // draw the current pose right now and hand back the canvas (read it in the same task, e.g. drawImage / toDataURL)
+    snapshot() { renderer.render(scene, camera); return canvas; },
+    setShadow(v) { shadow.visible = !!v; wake(); },
     // match the light of the scene around it: 'dawn' | 'day' | 'dusk' | 'night'
     setTimeOfDay(tod) {
       const L = LIGHTS[tod] || LIGHTS.day;
@@ -648,7 +655,7 @@ function fallback(container, opts) {
   }
   const noop = () => {};
   return { canvas: null, expression: 'neutral', setExpression: noop, play: () => Promise.resolve(null), stop: noop,
-    setGrowth: noop, setHoldBean: noop, setTimeOfDay: noop, lookAt: noop, destroy: () => { container.innerHTML = ''; } };
+    setGrowth: noop, setHoldBean: noop, setTimeOfDay: noop, lookAt: noop, snapshot: () => null, setShadow: noop, destroy: () => { container.innerHTML = ''; } };
 }
 
 window.CoffeeMascot = { create: createMascot, EXPRESSIONS, ACTIONS };

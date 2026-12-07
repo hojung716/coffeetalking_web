@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>coffeetalking · 인스타그램 프로필 사진 만들기</title>
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+  <style>
+    body { margin: 0; background: #FAF6F1; color: #2B1D15; font-family: 'Noto Sans KR', sans-serif; }
+    main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 48px; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+    h1 { font-family: Jua, sans-serif; font-weight: 400; font-size: 34px; margin: 0 0 6px; }
+    .frame { position: relative; flex: 0 1 540px; width: 540px; max-width: 100%; aspect-ratio: 1; border-radius: 20px; overflow: hidden; }
+    #stage { position: absolute; inset: 0; }
+    .ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgb(250 246 241 / .82); pointer-events: none; }
+    .frame:not(.show-ring) .ring { display: none; }
+    .panel { flex: 1 1 300px; display: flex; flex-direction: column; gap: 20px; }
+    .group { display: flex; flex-direction: column; gap: 8px; }
+    .label { font-size: 13px; font-weight: 700; color: #8A5A34; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, .check { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid #D8C8B6; background: #fff; color: #2B1D15; font: 500 14px 'Noto Sans KR', sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+    button:hover { border-color: #6B4226; }
+    button[aria-pressed="true"] { border: 2px solid #6B4226; }
+    .sw { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgb(0 0 0 / .12); }
+    .primary { background: #6B4226; border-color: #6B4226; color: #FAF6F1; font-weight: 700; }
+    .primary:hover { background: #2B1D15; }
+    p { margin: 0; font-size: 14px; line-height: 1.6; color: #4A3324; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="frame show-ring" id="frame"><div id="stage"></div><div class="ring"></div></div>
+  <div class="panel">
+    <div>
+      <h1>인스타 프로필 사진</h1>
+      <p>배경색과 표정을 고르고 내려받으세요. 1080×1080 PNG로 저장돼요. 동그란 테두리는 인스타에서 보이는 부분이에요.</p>
+    </div>
+    <div class="group">
+      <span class="label">배경색</span>
+      <div class="row" id="bgs"></div>
+    </div>
+    <div class="group">
+      <span class="label">표정</span>
+      <div class="row" id="faces"></div>
+    </div>
+    <div class="group">
+      <label class="check"><input type="checkbox" id="ring" checked> 인스타 동그라미 미리보기</label>
+    </div>
+    <div class="row">
+      <button class="primary" type="button" id="dl">PNG 내려받기 (1080×1080)</button>
+    </div>
+  </div>
+</main>
+<script type="module">
+  import { createMascot } from './mascot.js';
+  // bright backgrounds from the coffeetalking palette: [centre, edge]
+  const BGS = {
+    crema:  { name: '크레마', c: ['#FFF1D6', '#F7D59C'] },
+    cream:  { name: '우유',   c: ['#FFFCF6', '#FBEAD0'] },
+    sprout: { name: '새싹',   c: ['#F6FBEE', '#D5ECBE'] },
+    sky:    { name: '하늘',   c: ['#F4FAFE', '#CDE5F4'] },
+    blush:  { name: '복숭아', c: ['#FFF5F0', '#F8D2C4'] }
+  };
+  const FACES = { neutral: '미소', happy: '행복', excited: '신남' };
+  const frame = document.getElementById('frame'), stage = document.getElementById('stage');
+  let bg = 'crema';
+  const paintBg = () => { const [a, b] = BGS[bg].c; frame.style.background = `radial-gradient(circle at 50% 42%, ${a} 0%, ${b} 78%)`; };
+  paintBg();
+
+  const m = createMascot(stage, {
+    framing: 'portrait', growth: 1, turn: -0.18, interactive: false,
+    pixelRatio: 1080 / stage.clientWidth
+  });
+  m.setShadow(false);
+
+  const group = (id, entries, onPick, current) => {
+    const row = document.getElementById(id);
+    entries.forEach(([key, label, swatch]) => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.innerHTML = (swatch ? `<span class="sw" style="background:${swatch}"></span>` : '') + label;
+      b.setAttribute('aria-pressed', String(key === current));
+      b.addEventListener('click', () => { onPick(key); row.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); });
+      row.appendChild(b);
+    });
+  };
+  group('bgs', Object.entries(BGS).map(([k, v]) => [k, v.name, v.c[1]]), (k) => { bg = k; paintBg(); }, bg);
+  group('faces', Object.entries(FACES).map(([k, v]) => [k, v]), (k) => m.setExpression(k), 'neutral');
+  document.getElementById('ring').addEventListener('change', (e) => frame.classList.toggle('show-ring', e.target.checked));
+
+  document.getElementById('dl').addEventListener('click', () => {
+    const S = 1080, out = document.createElement('canvas'); out.width = out.height = S;
+    const ctx = out.getContext('2d'), [a, b] = BGS[bg].c;
+    const g = ctx.createRadialGradient(S / 2, S * 0.42, 0, S / 2, S * 0.42, S * 0.78);
+    g.addColorStop(0, a); g.addColorStop(1, b);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+    ctx.drawImage(m.snapshot(), 0, 0, S, S);
+    const link = document.createElement('a');
+    link.download = `coffeetalking-profile-${bg}.png`;
+    link.href = out.toDataURL('image/png');
+    link.click();
+  });
+  window.profileMascot = m;
+</script>
+</body>
+</html>

@@ -975,10 +975,12 @@ function renderOnboarding(){
 /* ---------- navigation ---------- */
 function renderNav(){
   const tabs = st.mode === 'student'
-    ? [['home','Home'],['today',"Today's expression"],['diary','Diary'],['farm','My farm'],['world','🌍 World'],['journal','My journal'],['me','Me', unread()]]
+    ? [['home','Home'],['diary','Diary'],['farm','My farm'],['world','🌍 World'],['me','Me', unread()]]
     : [['dash','대시보드'],['content','콘텐츠'],['review','첨삭', st.admin.diaries.filter(d => !hasTeacher(d)).length],
        ['orders','주문·상품', (st.admin.orders || []).filter(o => o.status === 'requested').length],['members','회원']];
-  const cur = st.mode === 'student' ? ui.studentView : ui.adminView;
+  // Today's expression opens from Home, My journal from Diary: their tab stays lit while you're there
+  const PARENT_TAB = { today:'home', journal:'diary' };
+  const cur = st.mode === 'student' ? (PARENT_TAB[ui.studentView] || ui.studentView) : ui.adminView;
   document.getElementById('nav').innerHTML = tabs.map(([k, l, b]) =>
     `<button data-act="go" data-v="${k}" ${k === cur ? 'aria-current="page"' : ''}>${esc(l)}${b ? `<span class="badge">${b}</span>` : ''}</button>`).join('');
 }
@@ -1199,6 +1201,7 @@ function sDiary(){
   <div class="row" aria-label="Diary feed">
     ${[['all','Latest'], ...(canCorrect() ? [['pending','Needs correction']] : []), ['mine','My diaries']].map(([k, l]) => `<button class="btn small ${ui.feedTab === k ? 'primary' : ''}" data-act="feed" data-v="${k}">${l}</button>`).join('')}
     <button class="btn small" data-act="reload">Refresh</button>
+    <button class="btn small" data-act="go" data-v="journal">📒 My journal &amp; mistake notebook</button>
   </div>
   <div class="stack">${list.map(diaryCard).join('') || '<p class="muted">Nothing here yet.</p>'}</div>`;
 }
