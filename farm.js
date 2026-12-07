@@ -159,6 +159,44 @@
     return out;
   }
 
+  // Sunbeams fanning down from the sun (not at night).
+  const rays = (sk, id) => sk.night ? '' : `<g opacity="${sk === SKIES.day ? .16 : .24}" filter="url(#${id}soft)">${[-58, -34, -12, 10, 32].map((a, i) => {
+      const r = a * Math.PI / 180, len = 520, w = 26 + i * 6;
+      const x1 = sk.sunX + Math.sin(r) * len, y1 = sk.sunY + Math.cos(r) * len;
+      const nx = Math.cos(r) * w, ny = -Math.sin(r) * w;
+      return `<path d="M${sk.sunX} ${sk.sunY}L${f(x1 - nx)} ${f(y1 - ny)}L${f(x1 + nx)} ${f(y1 + ny)}Z" fill="${sk.light}"/>`;
+    }).join('')}</g>`;
+  // Big soft leaves in the very front corners, for depth.
+  const foliage = (x, y, flip, sk) => {
+    const c1 = sk.night ? '#1E3326' : '#3F6E3A', c2 = sk.night ? '#264232' : '#5A8F4A';
+    return `<g transform="translate(${x} ${y}) scale(${flip ? -1 : 1} 1)" opacity=".96">
+      <path d="M0 0C10 -40 40 -62 74 -66C60 -40 40 -14 0 0Z" fill="${c1}"/><path d="M0 0C30 -30 52 -36 70 -64" stroke="${c2}" stroke-width="2" fill="none"/>
+      <path d="M-6 0C-8 -34 6 -66 30 -86C34 -52 22 -22 -6 0Z" fill="${c2}"/>
+      <path d="M4 0C30 -14 62 -12 92 -2C64 8 30 10 4 0Z" fill="${c1}"/></g>`;
+  };
+  // Floating motes in the light by day, fireflies at night (animated in styles.css, still when motion is reduced).
+  const motes = sk => Array.from({ length: sk.night ? 14 : 12 }, (_, i) => {
+    const x = 40 + rnd(i + 900) * 720, y = sk.night ? 250 + rnd(i + 950) * 160 : 150 + rnd(i + 950) * 230;
+    const style = `style="--d:-${f(rnd(i + 990) * 12)}s;--dur:${f(sk.night ? 3 + rnd(i + 970) * 3 : 12 + rnd(i + 970) * 8)}s"`;
+    return sk.night
+      ? `<g class="farm-firefly" ${style}><circle cx="${f(x)}" cy="${f(y)}" r="7" fill="#FFE98A" opacity=".25"/><circle cx="${f(x)}" cy="${f(y)}" r="2" fill="#FFF6C8"/></g>`
+      : `<circle class="farm-mote" ${style} cx="${f(x)}" cy="${f(y)}" r="${f(1.2 + rnd(i + 930) * 1.6)}" fill="#FFFFFF" opacity=".7"/>`;
+  }).join('');
+  // A stepping-stone path from the front up to the soil bed (the squirrel stands on it).
+  const path = id => `<path d="M352 440C362 414 396 398 386 372C380 358 394 350 392 346H432C432 352 446 362 440 376C430 400 446 418 456 440Z" fill="url(#${id}path)"/>` +
+    [[404, 432, 15], [414, 408, 12.5], [405, 386, 10.5], [414, 366, 8.5], [410, 352, 7]].map(([x, y, r]) =>
+      `<ellipse cx="${x}" cy="${y + 1.5}" rx="${f(r * 1.25)}" ry="${f(r * .5)}" fill="#6E5640" opacity=".35"/><ellipse cx="${x}" cy="${y}" rx="${f(r * 1.2)}" ry="${f(r * .48)}" fill="#D8CDBD"/><ellipse cx="${x - r * .25}" cy="${y - r * .12}" rx="${f(r * .6)}" ry="${f(r * .2)}" fill="#F1EADF" opacity=".8"/>`).join('');
+  // The raised wooden bed the trees grow in: a back rim, the soil, then the front boards with grain and nails.
+  const bedBack = `<rect x="146" y="292" width="508" height="14" rx="5" fill="#6E4529"/><rect x="146" y="292" width="508" height="4" rx="2" fill="#A0704A"/>`;
+  const bedFront = id => `<rect x="142" y="330" width="516" height="24" rx="5" fill="url(#${id}wood)"/>
+      <rect x="142" y="330" width="516" height="4" rx="2" fill="#D3A271"/>
+      ${[0, 1, 2, 3, 4, 5, 6, 7].map(i => { const x = 142 + i * 64.5; return (i ? `<path d="M${f(x)} 333V353" stroke="#5E3B22" stroke-width="2" opacity=".55"/>` : '') +
+        `<circle cx="${f(x + 8)}" cy="340" r="1.6" fill="#4A2E1C"/><circle cx="${f(x + 56)}" cy="340" r="1.6" fill="#4A2E1C"/>`; }).join('')}
+      <path d="M160 344q60 -4 120 0t120 0t120 0t120 0" stroke="#5E3B22" stroke-width="1.2" fill="none" opacity=".35"/>
+      <rect x="136" y="288" width="14" height="68" rx="4" fill="#7A4E30"/><rect x="650" y="288" width="14" height="68" rx="4" fill="#7A4E30"/>
+      <rect x="136" y="288" width="14" height="5" rx="2" fill="#B07F55"/><rect x="650" y="288" width="14" height="5" rx="2" fill="#B07F55"/>
+      <ellipse cx="400" cy="358" rx="270" ry="6" fill="#1E140E" opacity=".22"/>`;
+
   /* scene({ trees, points, thirsty, fallen, items:{slot:key}, name, edit, sel, sway, hour }) */
   function scene(o) {
     o = o || {};
@@ -223,37 +261,69 @@
         <linearGradient id="${id}field" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${sk.near}"/><stop offset="1" stop-color="${sk.grass2}"/></linearGradient>
         <linearGradient id="${id}dark" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#0B1230" stop-opacity=".15"/><stop offset="1" stop-color="#0B1230" stop-opacity=".45"/></linearGradient>
         <filter id="${id}blur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+        <filter id="${id}soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+        <linearGradient id="${id}far" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${sk.far}"/><stop offset="1" stop-color="${sk.mist}" stop-opacity=".9"/></linearGradient>
+        <linearGradient id="${id}far2" x1="0" x2="0" y1="0" y2="1"><stop offset=".1" stop-color="${sk.far2}"/><stop offset="1" stop-color="${sk.mid}"/></linearGradient>
+        <linearGradient id="${id}midg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${sk.mid}"/><stop offset=".5" stop-color="${sk.near}"/></linearGradient>
+        <linearGradient id="${id}path" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${sk.night ? '#5B5148' : '#C7A77E'}"/><stop offset="1" stop-color="${sk.night ? '#6E6052' : '#D9BD93'}"/></linearGradient>
+        <linearGradient id="${id}wood" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#B07F55"/><stop offset="1" stop-color="#7A4E30"/></linearGradient>
+        <radialGradient id="${id}vig" cx=".5" cy=".42" r=".78"><stop offset=".62" stop-color="#1E140E" stop-opacity="0"/><stop offset="1" stop-color="#1E140E" stop-opacity="${sk.night ? .45 : .22}"/></radialGradient>
         <clipPath id="${id}mid"><path d="${MID}"/></clipPath>
       </defs>
       <rect y="70" width="800" height="370" fill="url(#${id}sky)"/>
-      ${stars}${sunOrMoon}
+      <g class="farm-px" style="--k:14;--s:1.05">${stars}${sunOrMoon}
       ${cloud(140, 112, 1.1, cloudFill, sk.night ? .5 : .9)}${cloud(470, 96, .8, cloudFill, sk.night ? .4 : .75)}${cloud(760, 140, .7, cloudFill, sk.night ? .35 : .7)}
-      ${birds}
-      <path d="M0 196Q70 150 150 172T290 150T430 168T580 140T700 160T800 150V440H0Z" fill="${sk.far}"/>
-      <path d="M0 206Q110 176 210 196T420 186T620 178T800 194V440H0Z" fill="${sk.far2}"/>
-      <ellipse cx="400" cy="206" rx="460" ry="16" fill="${sk.mist}" opacity=".55" filter="url(#${id}blur)"/>
-      <path d="${MID}" fill="${sk.mid}"/>
+      ${rays(sk, id)}
+      ${birds}</g>
+      <g class="farm-px" style="--k:10;--s:1.04">
+      <path d="M0 184Q90 138 180 160T360 130T520 152T680 126T800 142V440H0Z" fill="${sk.far}" opacity=".45"/>
+      <path d="M0 196Q70 150 150 172T290 150T430 168T580 140T700 160T800 150V440H0Z" fill="url(#${id}far)"/>
+      <path d="M0 206Q110 176 210 196T420 186T620 178T800 194V440H0Z" fill="url(#${id}far2)"/>
+      <ellipse cx="400" cy="206" rx="460" ry="16" fill="${sk.mist}" opacity=".55" filter="url(#${id}blur)"/></g>
+      <g class="farm-px" style="--k:5;--s:1.03">
+      <path d="${MID}" fill="url(#${id}midg)"/>
       <g clip-path="url(#${id}mid)">${coffeeRows(sk)}</g>
-      ${shadeTree(70, 214, .8, sk)}${shadeTree(540, 204, .7, sk)}${shadeTree(752, 214, .9, sk)}${shadeTree(300, 208, .55, sk)}
+      ${shadeTree(70, 214, .8, sk)}${shadeTree(540, 204, .7, sk)}${shadeTree(752, 214, .9, sk)}${shadeTree(300, 208, .55, sk)}</g>
       <path d="M0 262Q200 238 400 252T800 248V440H0Z" fill="url(#${id}field)"/>
+      <path d="M0 266Q200 242 400 256T800 252" fill="none" stroke="#1E140E" stroke-width="12" opacity=".14" filter="url(#${id}blur)"/>
       <path d="M0 262Q200 238 400 252T800 248" fill="none" stroke="${sk.row}" stroke-width="2" opacity=".35"/>
       ${back}
       <g opacity=".9">${blades(300, 70, 1200, 9)}</g>
-      ${shadows}
-      <rect x="146" y="298" width="508" height="46" rx="23" fill="${sk.row}" opacity=".45"/>
-      <rect x="150" y="300" width="500" height="42" rx="21" fill="url(#${id}soil)"/>
+      ${bedBack}
+      <rect x="150" y="300" width="500" height="34" fill="url(#${id}soil)"/>
       <path d="M172 306H628" stroke="#A47B58" stroke-width="2" stroke-linecap="round" opacity=".55"/>
-      <path d="M182 316H618M178 326H622M184 336H616" stroke="#4E321F" stroke-width="2" stroke-dasharray="16 9" opacity=".6"/>
+      <path d="M182 314H618M178 322H622" stroke="#4E321F" stroke-width="2" stroke-dasharray="16 9" opacity=".6"/>
       ${soil}
+      ${shadows}
       ${treesSvg}
+      ${bedFront(id)}
       <path d="M0 400Q200 388 400 396T800 394V440H0Z" fill="${sk.grass}"/>
+      ${path(id)}
       ${blades(442, 110, 2000, 16)}
       ${wild}
       ${front}
+      <g class="farm-px" style="--k:-9">${foliage(-8, 446, false, sk)}${foliage(808, 446, true, sk)}</g>
       ${sk.night ? `<rect y="150" width="800" height="290" fill="url(#${id}dark)"/>${lanternGlow}` : `<rect y="70" width="800" height="370" fill="url(#${id}light)" opacity="${sk.lightOp}"/>`}
+      ${motes(sk)}
+      <rect y="70" width="800" height="370" fill="url(#${id}vig)" pointer-events="none"/>
       ${o.edit ? `<g class="farm-slots">${SLOTS.map((_, i) => target(i)).join('')}</g>` : ''}
     </svg>`;
   }
+
+  /* Depth: the farm is drawn in layers (sky, mountains, hills, the ground, the front leaves). Moving the pointer
+     over a farm shifts the far layers one way and the front leaves the other, like looking around a real place.
+     The ground layer never moves, so decorations, slots and the squirrel over it stay where they are. */
+  let pxSvg = null;
+  document.addEventListener('pointermove', e => {
+    const t = e.target && e.target.closest ? e.target : null;
+    const svg = t && (t.closest('.farm-svg') || (t.closest('.farm-scene') && t.closest('.farm-scene').querySelector('.farm-svg')));
+    if (pxSvg && pxSvg !== svg) { pxSvg.style.removeProperty('--fx'); pxSvg.style.removeProperty('--fy'); }
+    pxSvg = svg || null;
+    if (!svg) return;
+    const r = svg.getBoundingClientRect();
+    svg.style.setProperty('--fx', f(((e.clientX - r.left) / r.width - .5) * 2));
+    svg.style.setProperty('--fy', f(((e.clientY - r.top) / r.height - .5) * 2));
+  }, { passive: true });
 
   window.CoffeeFarm = { ITEMS, SLOTS, byKey, itemArt, itemIcon, scene, timeOf, SKIES };
 })();

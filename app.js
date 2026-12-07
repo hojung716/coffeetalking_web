@@ -603,6 +603,7 @@ function renderLanding(){
     ? `<img class="lp-photo" src="${esc(CFG.heroImage)}" alt="">`
     : `<div class="lp-tree-stage">
         <div class="lp-tree-box" id="lpTree">${window.CoffeeTree ? CoffeeTree.svg(100, { wood:HERO_WOOD }) : ''}</div>
+        <div class="lp-mascot" id="lpMascot"></div>
         <div class="lp-tree-label" id="lpTreeLabel"><b>Day 100</b> · Harvest</div>
         <p class="lp-tree-cap" id="lpTreeCap">100 diaries = a harvest, and your own Korean diary book.</p>
       </div>`;
@@ -868,7 +869,31 @@ function setupLandingFx(){
     els.forEach(el => { if(!el.classList.contains('in')) io.observe(el); });
     setTimeout(() => els.forEach(el => el.classList.add('in')), 4000); // never leave anything hidden
   }
+  mountLpMascot();
   if(!reducedMotion()){ runTypeFx(gen); runTreeFx(gen); }
+}
+/* Landing hero: the 3D squirrel (mascot.js) stands by the growing tree. Like the farm's, it is made once and moved
+   into each new drawing of the landing page. */
+let lpPal = null, lpPalWaiting = false;
+function mountLpMascot(){
+  const slot = document.getElementById('lpMascot'); if(!slot) return;
+  if(!lpPal){
+    if(!window.CoffeeMascot){
+      if(!lpPalWaiting){ lpPalWaiting = true; window.addEventListener('coffeemascot:ready', () => { lpPalWaiting = false; mountLpMascot(); }, { once:true }); }
+      return;
+    }
+    const el = document.createElement('div'); el.style.cssText = 'width:100%;height:100%';
+    slot.appendChild(el);
+    lpPal = { el, m:CoffeeMascot.create(el, { growth:1, turn:0.25, fallbackSrc:'squirrel-retro.svg' }) };
+    lpPal.m.setTimeOfDay('dusk');
+  } else if(lpPal.el.parentNode !== slot) slot.appendChild(lpPal.el);
+}
+// the squirrel's part in the hero's growing tree: plant the bean, water it, celebrate the harvest
+function lpMascotCue(day){
+  if(!lpPal) return;
+  if(day === 0) lpPal.m.play('plant');
+  else if(day === 30) lpPal.m.play('water');
+  else if(day === 100) lpPal.m.play('celebrate');
 }
 /* Hero: the coffee tree grows from a seed to coffee cherries, then starts again. */
 async function runTreeFx(gen){
@@ -883,6 +908,7 @@ async function runTreeFx(gen){
       box.innerHTML = CoffeeTree.svg(d, { prevPoints: prev, wood:HERO_WOOD });
       if(label) label.innerHTML = `<b>Day ${d}</b> · ${esc(CoffeeTree.info(d).stage.name)}`;
       if(cap) cap.textContent = d === 100 ? '100 diaries = a harvest, and your own Korean diary book.' : 'Every diary grows your coffee tree.';
+      lpMascotCue(d);
       prev = d;
       await sleep(d === 100 ? 4200 : d >= 30 ? 1500 : 1050);
     }
@@ -964,8 +990,30 @@ function render(){
   const v = st.mode === 'student' ? ui.studentView : ui.adminView;
   const views = {home:sHome, today:sToday, diary:sDiary, farm:sFarm, book:sBook, world:sWorld, journal:sJournal, videos:sVideos, me:sMe, dash:aDash, content:aContent, calendar:aCalendar, review:aReview, orders:aOrders, members:aMembers};
   appColumn().innerHTML = (views[v] || sHome)();
-  mountGlobes(); centerLand();
+  mountGlobes(); centerLand(); mountFarmMascot();
   updateGuide();
+}
+/* The 3D squirrel who lives on the learner's farm (mascot.js). It is created once and then moved into each new
+   drawing of the farm, so redrawing the page does not restart it. Off the farm page it is detached and stops drawing. */
+let farmPal = null, farmPalWaiting = false;
+function mountFarmMascot(){
+  const slot = document.getElementById('farmMascot'); if(!slot) return;
+  if(!farmPal){
+    if(!window.CoffeeMascot){
+      if(!farmPalWaiting){ farmPalWaiting = true; window.addEventListener('coffeemascot:ready', () => { farmPalWaiting = false; mountFarmMascot(); }, { once:true }); }
+      return;
+    }
+    const el = document.createElement('div'); el.style.cssText = 'width:100%;height:100%';
+    slot.appendChild(el);
+    farmPal = { el, tod:null, greeted:false, m:CoffeeMascot.create(el, { growth:+slot.dataset.growth || 0, fallbackSrc:'squirrel-retro.svg' }) };
+  } else if(farmPal.el.parentNode !== slot) slot.appendChild(farmPal.el);
+  const m = farmPal.m, tod = slot.dataset.tod;
+  if(tod !== farmPal.tod){ farmPal.tod = tod; m.setTimeOfDay(tod); }
+  // asleep at night, worried when the tree is thirsty, otherwise its usual self
+  m.setExpression(tod === 'night' ? 'sleepy' : slot.dataset.thirsty === '1' ? 'thinking' : 'neutral');
+  m.setGrowth(+slot.dataset.growth || 0);
+  if(slot.dataset.event === 'planted') m.play('plant');
+  else if(!farmPal.greeted && tod !== 'night'){ farmPal.greeted = true; m.play('wave'); }
 }
 // Keep what the admin typed when the page redraws (subtitle rows live in ui.subDraft instead).
 function snapshotForm(){ const o = {}; document.querySelectorAll('#app input:not([type=checkbox]):not([type=file]), #app select, #app textarea').forEach(x => { if(x.id && !x.id.startsWith('sl-')) o[x.id] = x.value; }); return o; }
@@ -1600,7 +1648,7 @@ function updateLpWorld(){ const el = document.getElementById('lpWorld'); if(el){
 /* Landing: what a harvest turns into — your own diary book and a farm that keeps growing. */
 function harvestRewardStrip(){
   if(!window.CoffeeFarm || !window.CoffeeTree) return '';
-  const demo = CoffeeFarm.scene({ trees:2, points:62, name:'Mina', items:{ 0:'lantern', 1:'bench', 2:'pavilion', 4:'flowers', 5:'sign', 6:'dog', 7:'fence' } });
+  const demo = CoffeeFarm.scene({ trees:2, points:62, name:'Mina', items:{ 0:'lantern', 1:'bench', 2:'pavilion', 4:'flowers', 5:'sign', 7:'fence' } });
   return `<div class="lp-reward">
     <div class="lp-reward-farm" aria-hidden="true">${demo}</div>
     <div class="lp-reward-text">
@@ -1673,6 +1721,8 @@ function sFarm(){
   ${planted ? `<div class="alert good"><span>🌱 <b>You planted ${n} coffee beans.</b> Season ${sim.season} has begun. Every diary now waters all ${n} trees.</span></div>` : ''}
   <section class="card farm-card">
     <div class="farm-scene${edit ? ' editing' : ''}">${CoffeeFarm.scene({ trees:n, points:sim.points, thirsty:treeThirsty(sim), fallen:sim.lostSinceLast, items, name:st.me.display_name, edit, sel, sway:!edit, hour })}
+      <div class="farm-mascot" id="farmMascot" data-tod="${CoffeeFarm.timeOf(hour)}" data-growth="${(sim.points / CoffeeTree.MAX).toFixed(2)}"
+        data-thirsty="${treeThirsty(sim) ? 1 : 0}"${planted ? ' data-event="planted"' : ''}></div>
       <span class="farm-time">${FARM_TIME[CoffeeFarm.timeOf(hour)]} on your farm</span></div>
     <div class="row between farm-bar">
       <span><span class="chip">Season ${sim.season}</span> <b>${n} tree${n > 1 ? 's' : ''}</b> · ${sim.points} / ${CoffeeTree.MAX} leaves${next ? ` · next: <b>+${next.beans * n} beans</b> at ${next.at} leaves` : ''} · harvest = <b>${CoffeeTree.beansFor(sim.season)} beans</b></span>

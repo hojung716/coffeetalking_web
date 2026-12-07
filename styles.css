@@ -815,8 +815,22 @@ body.on-landing header.top .btn:not(.primary):hover{background:var(--dark-raise)
 @media (prefers-reduced-motion:no-preference){
   .farm-cloud{animation:cloudDrift 40s ease-in-out infinite alternate}
   .farm-cloud:nth-of-type(2n){animation-duration:55s;animation-direction:alternate-reverse}
+  .farm-mote{animation:moteDrift var(--dur,14s) ease-in-out var(--d,0s) infinite}
+  .farm-firefly{animation:fireflyGlow var(--dur,4s) ease-in-out var(--d,0s) infinite}
 }
 @keyframes cloudDrift{from{translate:-24px 0}to{translate:24px 0}}
+@keyframes moteDrift{0%{translate:0 0;opacity:0}20%{opacity:.8}60%{translate:34px -22px;opacity:.6}100%{translate:64px 4px;opacity:0}}
+@keyframes fireflyGlow{0%,100%{opacity:.15;translate:0 0}50%{opacity:1;translate:9px -12px}}
+/* farm depth layers (farm.js): far layers drift with the pointer, the front leaves the other way */
+.farm-svg .farm-px{transform-box:view-box;transform-origin:400px 255px;transform:translate(calc(var(--fx,0) * var(--k,0) * 1px),calc(var(--fy,0) * var(--k,0) * .4px)) scale(var(--s,1));transition:transform .6s cubic-bezier(.2,.7,.3,1)}
+@media (prefers-reduced-motion:reduce){.farm-svg .farm-px{transform:scale(var(--s,1));transition:none}}
+/* landing hero: the squirrel beside the growing tree */
+.lp-mascot{position:absolute;z-index:2;left:-14%;bottom:16%;width:46%;aspect-ratio:9/10}
+@media (max-width:860px){.lp-mascot{left:-4%;width:40%}}
+/* the 3D squirrel (mascot.js) standing on the path in front of the soil bed; same box as farm.js's path area */
+.farm-mascot{position:absolute;left:40.5%;top:56%;width:19%;height:40%;pointer-events:none}
+.farm-mascot canvas,.farm-mascot img{pointer-events:auto}
+.farm-scene.editing .farm-mascot{display:none}
 /* harvest books on the shelf */
 .book-bag{border:0;font:inherit;color:var(--ink);cursor:pointer}
 .book-bag:hover .book-mini{transform:translateY(-3px) rotate(-2deg)}

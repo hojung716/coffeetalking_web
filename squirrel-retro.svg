@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 320" role="img" aria-label="커피콩을 두 손으로 든 다람쥐">
+  <!-- coffeetalking mascot · retro picture-book squirrel holding a coffee bean -->
+  <!-- ground shadow -->
+  <ellipse cx="160" cy="304" rx="110" ry="11" fill="#2B1D15" opacity="0.10"/>
+  <!-- tail -->
+  <path d="M176 286 C 272 284, 298 186, 262 120 C 242 84, 250 50, 280 36 C 226 22, 194 70, 206 122 C 218 172, 214 230, 168 252 Z" fill="#8E4F22" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M246 64 C 226 92, 236 128, 250 160 C 262 196, 254 236, 222 262" fill="none" stroke="#F4E3C3" stroke-width="9" stroke-linecap="round" opacity="0.55"/>
+  <!-- body, belly, feet -->
+  <ellipse cx="150" cy="236" rx="64" ry="62" fill="#C8763A" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <ellipse cx="150" cy="248" rx="40" ry="44" fill="#F4E3C3"/>
+  <ellipse cx="118" cy="294" rx="22" ry="11" fill="#8E4F22" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <ellipse cx="182" cy="294" rx="22" ry="11" fill="#8E4F22" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- ears -->
+  <circle cx="94" cy="76" r="20" fill="#C8763A" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <circle cx="206" cy="76" r="20" fill="#C8763A" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <circle cx="94" cy="78" r="10" fill="#E7A08A"/>
+  <circle cx="206" cy="78" r="10" fill="#E7A08A"/>
+  <!-- head and chipmunk stripes -->
+  <ellipse cx="150" cy="134" rx="80" ry="70" fill="#C8763A" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M150 66 C 146 80, 146 94, 150 106" fill="none" stroke="#4A2E1E" stroke-width="8" stroke-linecap="round"/>
+  <path d="M134 70 C 130 80, 130 90, 133 98 M166 70 C 170 80, 170 90, 167 98" fill="none" stroke="#4A2E1E" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+  <path d="M104 136 C 92 122, 86 108, 88 94 M196 136 C 208 122, 214 108, 212 94" fill="none" stroke="#4A2E1E" stroke-width="6" stroke-linecap="round" opacity="0.75"/>
+  <path d="M104 114 Q 122 102, 140 114 M160 114 Q 178 102, 196 114" fill="none" stroke="#F4E3C3" stroke-width="5" stroke-linecap="round"/>
+  <!-- muzzle, eyes, cheeks, nose, mouth -->
+  <ellipse cx="150" cy="166" rx="42" ry="28" fill="#F4E3C3"/>
+  <ellipse cx="122" cy="136" rx="9" ry="12" fill="#2B1D15"/>
+  <ellipse cx="178" cy="136" rx="9" ry="12" fill="#2B1D15"/>
+  <circle cx="125" cy="131" r="3" fill="#FFFFFF"/>
+  <circle cx="181" cy="131" r="3" fill="#FFFFFF"/>
+  <ellipse cx="104" cy="166" rx="11" ry="6.5" fill="#E28B74" opacity="0.6"/>
+  <ellipse cx="196" cy="166" rx="11" ry="6.5" fill="#E28B74" opacity="0.6"/>
+  <path d="M141 152 Q 150 146, 159 152 Q 155 160, 150 160 Q 145 160, 141 152 Z" fill="#3B2418"/>
+  <path d="M150 160 v5 M140 168 Q 145 174, 150 167 Q 155 174, 160 168" fill="none" stroke="#3B2418" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- coffee bean held in both paws -->
+  <ellipse cx="150" cy="218" rx="16" ry="20" fill="#5A3820"/>
+  <path d="M152 200 C 142 210, 158 226, 148 236" fill="none" stroke="#2B1D15" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  <ellipse cx="130" cy="220" rx="12" ry="10" fill="#C8763A" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+  <ellipse cx="170" cy="220" rx="12" ry="10" fill="#C8763A" stroke="#2B1D15" stroke-width="3.5" stroke-linejoin="round"/>
+</svg>

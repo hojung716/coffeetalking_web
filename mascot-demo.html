@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>coffeetalking mascot · demo</title>
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+  <style>
+    body { margin: 0; background: #FAF6F1; color: #2B1D15; font-family: 'Noto Sans KR', sans-serif; }
+    main { max-width: 980px; margin: 0 auto; padding: 32px 20px 48px; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+    h1 { font-family: Jua, sans-serif; font-weight: 400; font-size: 36px; margin: 0 0 6px; }
+    .stage { flex: 1 1 360px; max-width: 460px; aspect-ratio: 9 / 10; background: #F1E6D8; border-radius: 28px; }
+    .panel { flex: 1 1 320px; display: flex; flex-direction: column; gap: 18px; }
+    .group { display: flex; flex-direction: column; gap: 8px; }
+    .label { font-size: 13px; font-weight: 700; color: #8A5A34; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid #D8C8B6; background: #fff; color: #2B1D15; font: 500 14px 'Noto Sans KR', sans-serif; cursor: pointer; }
+    button:hover { border-color: #6B4226; }
+    button[aria-pressed="true"] { background: #6B4226; border-color: #6B4226; color: #FAF6F1; }
+    input[type=range] { width: 100%; accent-color: #6B4226; }
+    p { margin: 0; font-size: 14px; line-height: 1.6; color: #4A3324; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="stage" id="stage"></div>
+  <div class="panel">
+    <div>
+      <h1>coffeetalking 다람쥐</h1>
+      <p>캐릭터를 누르면 반응해요. 마우스를 움직이면 고개를 돌려 따라봐요.</p>
+    </div>
+    <div class="group">
+      <span class="label">표정 · setExpression()</span>
+      <div class="row" id="expr"></div>
+    </div>
+    <div class="group">
+      <span class="label">동작 · play()</span>
+      <div class="row" id="acts"></div>
+    </div>
+    <div class="group">
+      <label class="label" for="growth">머리 위 새싹 · setGrowth() <span id="gval"></span></label>
+      <input id="growth" type="range" min="0" max="100" value="35">
+      <p>100이 되면 커피 열매가 열려요. 사이트의 일기 수(100개 수확)와 연결하면 돼요.</p>
+    </div>
+  </div>
+</main>
+<script type="module">
+  import { createMascot, EXPRESSIONS, ACTIONS } from './mascot.js';
+  const names = {
+    neutral: '기본', happy: '행복', excited: '신남', thinking: '생각', sleepy: '졸림',
+    wave: '인사', cheer: '응원', think: '고민', write: '일기 쓰기', plant: '콩 심기', water: '물 주기', celebrate: '100일 축하', sleep: '쉬는 날'
+  };
+  const m = createMascot(document.getElementById('stage'), { growth: 0.35, fallbackSrc: 'squirrel-retro.svg' });
+  const exprRow = document.getElementById('expr');
+  EXPRESSIONS.forEach((e) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = names[e];
+    b.setAttribute('aria-pressed', String(e === m.expression));
+    b.addEventListener('click', () => {
+      m.setExpression(e);
+      exprRow.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    });
+    exprRow.appendChild(b);
+  });
+  const actRow = document.getElementById('acts');
+  ACTIONS.forEach((a) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = names[a];
+    b.addEventListener('click', () => m.play(a));
+    actRow.appendChild(b);
+  });
+  const g = document.getElementById('growth'), gv = document.getElementById('gval');
+  const upd = () => { m.setGrowth(g.value / 100); gv.textContent = g.value; };
+  g.addEventListener('input', upd); upd();
+  window.mascot = m;
+</script>
+</body>
+</html>
